@@ -280,7 +280,7 @@ namespace UltimateKtv
             SetPauseButtonResume(false);
 
             bool pureBg = song.IsYoutube && SettingsManager.Instance.CurrentSettings.YoutubePureBackgroundMode;
-            _videoDisplayWindow?.Player?.SetPureBackgroundMode(pureBg);
+            ktvPlayer?.SetPureBackgroundMode(pureBg);
 
             if (song.IsYoutube)
             {
