@@ -168,23 +168,46 @@ namespace UltimateKtv
         /// <summary>Phase 3 捲動式音準導引帶疊加控制器。</summary>
         public PitchGuideOverlay PitchGuideOverlay => _pitchGuideOverlay ??= new PitchGuideOverlay(TvOverlay, PitchGuideRibbon);
 
-        /// <summary>歌曲結束時於電視畫面顯示總分與 S/A/B/C 等級卡片（預設 5 秒自動隱藏）。</summary>
-        public void ShowScoreSummary(double totalScore, UltimateKtv.Playback.PitchScoringMode mode, int durationMs = 5000)
+        /// <summary>歌曲結束時於電視畫面顯示 3D 霓虹總分結算卡片（預設 6 秒自動隱藏）。</summary>
+        public void ShowScoreSummary(
+            double totalScore,
+            UltimateKtv.Playback.PitchScoringMode mode,
+            int durationMs = 6000,
+            double pitchAcc = 0,
+            double coverage = 0,
+            int maxCombo = 0)
         {
             if (ScoreSummaryBanner == null || ScoreSummaryValueText == null) return;
 
             HideScoreSummary();
 
             string modeLabel = mode == UltimateKtv.Playback.PitchScoringMode.Fun ? "歡唱模式" : "練歌模式";
-            string grade = totalScore >= 90 ? "S" : (totalScore >= 80 ? "A" : (totalScore >= 70 ? "B" : "C"));
-            if (ScoreSummaryTitleText != null) ScoreSummaryTitleText.Text = $"演唱結算  [{grade} 級]";
+            string grade;
+            string header;
+            if (totalScore >= 96.0) { grade = "SSS"; header = "👑 殿堂級歌神降臨！"; }
+            else if (totalScore >= 92.0) { grade = "SS"; header = "🔥 完美演出・震撼全場！"; }
+            else if (totalScore >= 86.0) { grade = "S"; header = "🔥 實力爆棚・全場沸騰！"; }
+            else if (totalScore >= 78.0) { grade = "A"; header = "✨ 實力派好聲音！"; }
+            else if (totalScore >= 68.0) { grade = "B"; header = "🎵 漸入佳境・越來越好！"; }
+            else { grade = "C"; header = "🎵 熱情開唱・越唱越棒！"; }
+
+            if (ScoreSummaryTitleText != null) ScoreSummaryTitleText.Text = $"{header}  [{grade} 級]";
             ScoreSummaryValueText.Text = $"{Math.Round(totalScore):F0} 分 ({modeLabel})";
 
             if (TvOverlay.IsComposited)
             {
-                ScoreSummaryBanner.Visibility = Visibility.Visible;
-                ScoreSummaryBanner.UpdateLayout();
-                _scoreSummaryOverlay = TvOverlay.ShowStatic(ScoreSummaryBanner, "pitch-score-summary");
+                ScoreSummaryBanner.Visibility = Visibility.Collapsed;
+                var detached = BuildDetachedScoreSummaryCard(totalScore, modeLabel, grade, header, pitchAcc, coverage, maxCombo);
+                const double cardW = 680.0;
+                detached.Measure(new Size(cardW, double.PositiveInfinity));
+                double cardH = Math.Ceiling(detached.DesiredSize.Height);
+
+                VideoContainer.UpdateLayout();
+                double containerW = VideoContainer.ActualWidth > 1 ? VideoContainer.ActualWidth : (ActualWidth > 1 ? ActualWidth : SystemParameters.PrimaryScreenWidth);
+                double containerH = VideoContainer.ActualHeight > 1 ? VideoContainer.ActualHeight : (ActualHeight > 1 ? ActualHeight : SystemParameters.PrimaryScreenHeight);
+                var offset = new Vector((containerW - cardW) * 0.5, (containerH - cardH) * 0.5);
+
+                _scoreSummaryOverlay = TvOverlay.ShowDetached(detached, cardW, VideoContainer, offset, "pitch-score-summary");
             }
             else
             {
@@ -197,6 +220,287 @@ namespace UltimateKtv
             _scoreSummaryTimer.Tick -= ScoreSummaryTimer_Tick;
             _scoreSummaryTimer.Tick += ScoreSummaryTimer_Tick;
             _scoreSummaryTimer.Start();
+        }
+
+        private sealed class ScoreVectorBadgeElement : FrameworkElement
+        {
+            private readonly string _text;
+            private readonly double _fontSize;
+            private readonly Color _topColor;
+            private readonly Color _midColor;
+            private readonly Color _botColor;
+            private readonly Color _glowColor;
+
+            public ScoreVectorBadgeElement(
+                string text,
+                double fontSize,
+                Color topColor,
+                Color midColor,
+                Color botColor,
+                Color glowColor)
+            {
+                _text = text;
+                _fontSize = fontSize;
+                _topColor = topColor;
+                _midColor = midColor;
+                _botColor = botColor;
+                _glowColor = glowColor;
+            }
+
+            protected override void OnRender(DrawingContext dc)
+            {
+                double w = ActualWidth > 0 ? ActualWidth : Width;
+                double h = ActualHeight > 0 ? ActualHeight : Height;
+                if (double.IsNaN(w) || double.IsNaN(h) || w < 10 || h < 10) return;
+
+                double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+                var tf = new Typeface(new FontFamily("Segoe UI Black, Microsoft JhengHei"), FontStyles.Italic, FontWeights.Black, FontStretches.Normal);
+                var ft = new FormattedText(_text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    tf, _fontSize, Brushes.White, dpi);
+                var geo = ft.BuildGeometry(new Point(0, 0));
+                var b = geo.Bounds;
+
+                dc.PushTransform(new TranslateTransform(w * 0.5 - (b.X + b.Width * 0.5), h * 0.5 - (b.Y + b.Height * 0.5)));
+
+                // 3D extrusion
+                dc.PushTransform(new TranslateTransform(4.0, 5.0));
+                dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(228, 6, 4, 16)),
+                    new Pen(new SolidColorBrush(Color.FromArgb(228, 6, 4, 16)), 5.0) { LineJoin = PenLineJoin.Round }, geo);
+                dc.Pop();
+
+                // Neon outer glow
+                dc.DrawGeometry(null,
+                    new Pen(new SolidColorBrush(Color.FromArgb(145, _glowColor.R, _glowColor.G, _glowColor.B)), 12.0) { LineJoin = PenLineJoin.Round }, geo);
+
+                // Arcade outline
+                dc.DrawGeometry(null,
+                    new Pen(new SolidColorBrush(Color.FromArgb(255, 16, 10, 28)), 4.5) { LineJoin = PenLineJoin.Round }, geo);
+
+                // 3-stop metallic gradient fill
+                var fill = new LinearGradientBrush
+                {
+                    StartPoint = new Point(0, 0),
+                    EndPoint = new Point(0, 1),
+                    GradientStops = new GradientStopCollection
+                    {
+                        new GradientStop(_topColor, 0.0),
+                        new GradientStop(_midColor, 0.50),
+                        new GradientStop(_botColor, 1.0)
+                    }
+                };
+                dc.DrawGeometry(fill, null, geo);
+
+                dc.Pop();
+            }
+        }
+
+        private Border BuildDetachedScoreSummaryCard(
+            double totalScore,
+            string modeLabel,
+            string grade,
+            string header,
+            double pitchAcc,
+            double coverage,
+            int maxCombo)
+        {
+            Color rimCol, glowCol, topCol, midCol, botCol;
+            if (totalScore >= 92.0)
+            {
+                rimCol = Color.FromArgb(255, 255, 215, 64);
+                glowCol = Color.FromArgb(255, 255, 152, 0);
+                topCol = Color.FromArgb(255, 255, 253, 230);
+                midCol = Color.FromArgb(255, 255, 215, 64);
+                botCol = Color.FromArgb(255, 245, 124, 0);
+            }
+            else if (totalScore >= 86.0)
+            {
+                rimCol = Color.FromArgb(255, 251, 191, 36);
+                glowCol = Color.FromArgb(255, 245, 158, 11);
+                topCol = Color.FromArgb(255, 255, 251, 235);
+                midCol = Color.FromArgb(255, 251, 191, 36);
+                botCol = Color.FromArgb(255, 217, 119, 6);
+            }
+            else if (totalScore >= 78.0)
+            {
+                rimCol = Color.FromArgb(255, 56, 189, 248);
+                glowCol = Color.FromArgb(255, 14, 165, 233);
+                topCol = Color.FromArgb(255, 240, 249, 255);
+                midCol = Color.FromArgb(255, 56, 189, 248);
+                botCol = Color.FromArgb(255, 2, 132, 199);
+            }
+            else
+            {
+                rimCol = Color.FromArgb(255, 148, 163, 184);
+                glowCol = Color.FromArgb(255, 56, 189, 248);
+                topCol = Color.FromArgb(255, 248, 250, 252);
+                midCol = Color.FromArgb(255, 186, 230, 253);
+                botCol = Color.FromArgb(255, 100, 116, 139);
+            }
+
+            var rootStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
+
+            // Top row: Header + Mode badge
+            var topRow = new Grid { Margin = new Thickness(0, 0, 0, 18) };
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var headerText = new TextBlock
+            {
+                Text = header,
+                Foreground = new SolidColorBrush(rimCol),
+                FontFamily = new FontFamily("Microsoft JhengHei"),
+                FontSize = 26,
+                FontWeight = FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(headerText, 0);
+            topRow.Children.Add(headerText);
+
+            var modePill = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(80, glowCol.R, glowCol.G, glowCol.B)),
+                BorderBrush = new SolidColorBrush(rimCol),
+                BorderThickness = new Thickness(1.5),
+                CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(14, 5, 14, 5),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = modeLabel,
+                    Foreground = Brushes.White,
+                    FontFamily = new FontFamily("Microsoft JhengHei"),
+                    FontSize = 17,
+                    FontWeight = FontWeights.Bold
+                }
+            };
+            Grid.SetColumn(modePill, 1);
+            topRow.Children.Add(modePill);
+            rootStack.Children.Add(topRow);
+
+            // Middle hero row: Giant 3D Grade Badge (left) + Hero Final Score (right)
+            var heroGrid = new Grid { Margin = new Thickness(0, 0, 0, 22) };
+            heroGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(260) });
+            heroGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var gradeContainer = new Border
+            {
+                Height = 140,
+                Background = new RadialGradientBrush(
+                    Color.FromArgb(75, glowCol.R, glowCol.G, glowCol.B),
+                    Color.FromArgb(0, glowCol.R, glowCol.G, glowCol.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(145, rimCol.R, rimCol.G, rimCol.B)),
+                BorderThickness = new Thickness(2),
+                CornerRadius = new CornerRadius(20),
+                Child = new ScoreVectorBadgeElement(grade, grade.Length >= 3 ? 82.0 : 94.0, topCol, midCol, botCol, glowCol)
+                {
+                    Width = 240,
+                    Height = 132
+                }
+            };
+            Grid.SetColumn(gradeContainer, 0);
+            heroGrid.Children.Add(gradeContainer);
+
+            var scoreStack = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            scoreStack.Children.Add(new ScoreVectorBadgeElement($"{Math.Round(totalScore):F0}", 104.0, topCol, midCol, botCol, glowCol)
+            {
+                Width = 210,
+                Height = 130
+            });
+            scoreStack.Children.Add(new TextBlock
+            {
+                Text = "分",
+                Foreground = new SolidColorBrush(Color.FromArgb(240, 241, 245, 249)),
+                FontFamily = new FontFamily("Microsoft JhengHei"),
+                FontSize = 36,
+                FontWeight = FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(0, 0, 0, 20)
+            });
+            Grid.SetColumn(scoreStack, 1);
+            heroGrid.Children.Add(scoreStack);
+
+            rootStack.Children.Add(heroGrid);
+
+            // Bottom row: 3 glass stat pills
+            var statsGrid = new Grid();
+            statsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            statsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            statsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            statsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            statsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            Border MakeStatPill(string label, string value, Color accent)
+            {
+                return new Border
+                {
+                    Background = new SolidColorBrush(Color.FromArgb(145, 20, 29, 52)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(150, accent.R, accent.G, accent.B)),
+                    BorderThickness = new Thickness(1.5),
+                    CornerRadius = new CornerRadius(14),
+                    Padding = new Thickness(12, 10, 12, 10),
+                    Child = new StackPanel
+                    {
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Children =
+                        {
+                            new TextBlock
+                            {
+                                Text = label,
+                                Foreground = new SolidColorBrush(Color.FromArgb(215, 203, 213, 225)),
+                                FontFamily = new FontFamily("Microsoft JhengHei"),
+                                FontSize = 15,
+                                FontWeight = FontWeights.SemiBold,
+                                HorizontalAlignment = HorizontalAlignment.Center
+                            },
+                            new TextBlock
+                            {
+                                Text = value,
+                                Foreground = Brushes.White,
+                                FontFamily = new FontFamily("Microsoft JhengHei"),
+                                FontSize = 23,
+                                FontWeight = FontWeights.Bold,
+                                HorizontalAlignment = HorizontalAlignment.Center,
+                                Margin = new Thickness(0, 2, 0, 0)
+                            }
+                        }
+                    }
+                };
+            }
+
+            var p1 = MakeStatPill("🎯 音準", $"{pitchAcc:F0}%", Color.FromArgb(255, 56, 189, 248));
+            Grid.SetColumn(p1, 0);
+            statsGrid.Children.Add(p1);
+
+            var p2 = MakeStatPill("📊 完成度", $"{coverage:F0}%", Color.FromArgb(255, 74, 222, 128));
+            Grid.SetColumn(p2, 2);
+            statsGrid.Children.Add(p2);
+
+            var p3 = MakeStatPill("🔥 最高", $"{maxCombo} COMBO", Color.FromArgb(255, 251, 146, 60));
+            Grid.SetColumn(p3, 4);
+            statsGrid.Children.Add(p3);
+
+            rootStack.Children.Add(statsGrid);
+
+            var cardBg = new LinearGradientBrush(
+                Color.FromArgb(242, 10, 14, 28),
+                Color.FromArgb(232, 18, 24, 46),
+                90.0);
+
+            return new Border
+            {
+                Width = 680,
+                Background = cardBg,
+                BorderBrush = new SolidColorBrush(rimCol),
+                BorderThickness = new Thickness(3),
+                CornerRadius = new CornerRadius(24),
+                Padding = new Thickness(32, 26, 32, 26),
+                Child = rootStack
+            };
         }
 
         /// <summary>在電視畫面中央顯示醒目的下載 / AI 處理載入圖示卡片，完成後呼叫 HideLoadingBanner 關閉。</summary>
@@ -473,12 +777,26 @@ namespace UltimateKtv
 
             UpdateDuetRoleButtonStyles(currentSelection);
 
-            DuetRoleBar.Visibility = Visibility.Visible;
-            DuetRoleBar.UpdateLayout();
-
             if (TvOverlay.IsComposited)
             {
-                _duetRoleBarOverlay = TvOverlay.ShowStatic(DuetRoleBar, "duet-role-bar");
+                DuetRoleBar.Visibility = Visibility.Collapsed;
+                var detached = BuildDetachedDuetRoleBar(currentSelection, labelA, labelB);
+                detached.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                double cardW = Math.Ceiling(detached.DesiredSize.Width);
+                double cardH = Math.Ceiling(detached.DesiredSize.Height);
+
+                VideoContainer.UpdateLayout();
+                double containerW = VideoContainer.ActualWidth > 1 ? VideoContainer.ActualWidth : (ActualWidth > 1 ? ActualWidth : SystemParameters.PrimaryScreenWidth);
+                double containerH = VideoContainer.ActualHeight > 1 ? VideoContainer.ActualHeight : (ActualHeight > 1 ? ActualHeight : SystemParameters.PrimaryScreenHeight);
+                double bottomMargin = DuetRoleBar.Margin.Bottom > 0 ? DuetRoleBar.Margin.Bottom : 170.0;
+                var offset = new Vector((containerW - cardW) * 0.5, containerH - cardH - bottomMargin);
+
+                _duetRoleBarOverlay = TvOverlay.ShowDetached(detached, cardW, VideoContainer, offset, "duet-role-bar");
+            }
+            else
+            {
+                DuetRoleBar.Visibility = Visibility.Visible;
+                DuetRoleBar.UpdateLayout();
             }
 
             _duetRoleBarTimer ??= new System.Windows.Threading.DispatcherTimer();
@@ -487,6 +805,58 @@ namespace UltimateKtv
             _duetRoleBarTimer.Tick -= DuetRoleBarTimer_Tick;
             _duetRoleBarTimer.Tick += DuetRoleBarTimer_Tick;
             _duetRoleBarTimer.Start();
+        }
+
+        private Border BuildDetachedDuetRoleBar(DuetRoleSelection selected, string labelA, string labelB)
+        {
+            var activeBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF0284C7"));
+            var activeBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF38BDF8"));
+            var inactiveBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#331E293B"));
+            var inactiveBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#6638BDF8"));
+            var inactiveFg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFE0F2FE"));
+
+            Border MakePill(string text, bool active, bool addRightMargin) => new()
+            {
+                Background = active ? activeBg : inactiveBg,
+                BorderBrush = active ? activeBorder : inactiveBorder,
+                BorderThickness = new Thickness(1.5),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(16, 8, 16, 8),
+                Margin = addRightMargin ? new Thickness(0, 0, 8, 0) : new Thickness(0),
+                Child = new TextBlock
+                {
+                    Text = text,
+                    FontFamily = new FontFamily("Microsoft JhengHei"),
+                    FontSize = 18,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = active ? Brushes.White : inactiveFg
+                }
+            };
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            row.Children.Add(new TextBlock
+            {
+                Text = "🎤 合唱選角：",
+                Foreground = Brushes.White,
+                FontFamily = new FontFamily("Microsoft JhengHei"),
+                FontSize = 20,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 12, 0)
+            });
+            row.Children.Add(MakePill("全部伴唱", selected == DuetRoleSelection.AllAccompaniment, true));
+            row.Children.Add(MakePill($"我唱{labelA}", selected == DuetRoleSelection.SingMale, true));
+            row.Children.Add(MakePill($"我唱{labelB}", selected == DuetRoleSelection.SingFemale, false));
+
+            return new Border
+            {
+                Background = DuetRoleBar.Background,
+                BorderBrush = DuetRoleBar.BorderBrush,
+                BorderThickness = DuetRoleBar.BorderThickness,
+                CornerRadius = DuetRoleBar.CornerRadius,
+                Padding = DuetRoleBar.Padding,
+                Child = row
+            };
         }
 
         /// <summary>隱藏合唱選角快捷列。</summary>

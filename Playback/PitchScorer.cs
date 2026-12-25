@@ -37,7 +37,12 @@ namespace UltimateKtv.Playback
         PitchScoringMode Mode,
         int CurrentCombo = 0,
         int MaxCombo = 0,
-        string RatingTag = "");
+        string RatingTag = "",
+        int RatingEventId = 0,
+        double FinalScore = 0.0,
+        double CoveragePercent = 0.0,
+        bool HasStartedSinging = false,
+        double ScoreDelta = 0.0);
 
     /// <summary>
     /// 雙模式 KTV 音準評分引擎：
@@ -82,6 +87,7 @@ namespace UltimateKtv.Playback
 
         private int _totalExpectedVoiced;
         private int _totalMatchedTiming;
+        private int _referenceVoicedCount;
         private int _currentCombo;
         private int _maxCombo;
         private string _lastRatingTag = "";
@@ -89,6 +95,22 @@ namespace UltimateKtv.Playback
         private double _totalFunPitchSum;
         private double _totalPracticePitchSum;
         private int _activePhraseIdx = -1;
+
+        private double _liveFunEma = 0.36;
+        private double _livePracticeEma = 0.36;
+        private double _previousLiveScore = 71.2;
+        private int _consecutiveMissedVoiced;
+        private int _consecutiveOnPitchFrames;
+        private int _ratingEventId;
+        private double _lastRatingBurstTimeMs = -1.0;
+        private double _prevVoicedSingerHz;
+        private double _prevVoicedRefHz;
+        private double _prevVoicedTimeMs = -1.0;
+
+        public PitchScorer()
+        {
+            ResetScore();
+        }
 
         /// <summary>目前評分模式，可隨時切換。</summary>
         public PitchScoringMode Mode { get; set; } = PitchScoringMode.Fun;
@@ -136,6 +158,7 @@ namespace UltimateKtv.Playback
         {
             _reference.Clear();
             _reference.AddRange(samples.OrderBy(s => s.TimestampMs));
+            _referenceVoicedCount = _reference.Count(s => s.F0Hz > 0.0 && s.Confidence >= 0.35);
             ResetScore();
             BuildPhrases();
         }
@@ -152,6 +175,17 @@ namespace UltimateKtv.Playback
             _totalFunPitchSum = 0.0;
             _totalPracticePitchSum = 0.0;
             _activePhraseIdx = -1;
+
+            _liveFunEma = 0.36;
+            _livePracticeEma = 0.36;
+            _previousLiveScore = GetLiveScore();
+            _consecutiveMissedVoiced = 0;
+            _consecutiveOnPitchFrames = 0;
+            _ratingEventId = 0;
+            _lastRatingBurstTimeMs = -1.0;
+            _prevVoicedSingerHz = 0.0;
+            _prevVoicedRefHz = 0.0;
+            _prevVoicedTimeMs = -1.0;
 
             foreach (var p in _phrases)
             {
@@ -173,6 +207,9 @@ namespace UltimateKtv.Playback
 
             if (refSample == null || refSample.F0Hz <= 0.0 || refSample.Confidence < 0.35)
             {
+                // Instrumental intro/break: hold live EMAs steady, clear burst state
+                _consecutiveOnPitchFrames = 0;
+                _lastRatingTag = "";
                 return BuildSnapshot(centsError: 0.0, isOnPitch: false);
             }
 
@@ -191,11 +228,20 @@ namespace UltimateKtv.Playback
 
             if (!singerVoiced)
             {
-                // Unvoiced during a voiced reference frame -> hurts timing in Practice mode,
-                // gently ignored in Fun mode unless prolonged
+                // Unvoiced during a voiced reference frame -> clear rating immediately; decay after 4 consecutive misses
+                _consecutiveMissedVoiced++;
+                _consecutiveOnPitchFrames = 0;
+                _lastRatingTag = "";
+                if (_consecutiveMissedVoiced >= 4)
+                {
+                    _currentCombo = 0;
+                    _liveFunEma += (0.10 - _liveFunEma) * 0.045;
+                    _livePracticeEma += (0.0 - _livePracticeEma) * 0.045;
+                }
                 return BuildSnapshot(centsError: 0.0, isOnPitch: false);
             }
 
+            _consecutiveMissedVoiced = 0;
             _totalMatchedTiming++;
             if (phraseIdx >= 0) _phrases[phraseIdx].MatchedTimingFrames++;
 
@@ -206,6 +252,25 @@ namespace UltimateKtv.Playback
             // Compute frame quality for BOTH modes simultaneously so switching Mode mid-song is seamless!
             double funQuality = ComputeFunFrameQuality(absSemitones);
             double practiceQuality = ComputePracticeFrameQuality(absSemitones);
+
+            // Speech glide penalty: sudden large pitch jump in singer while reference melody stays steady
+            if (_prevVoicedSingerHz > 0.0
+                && _prevVoicedRefHz > 0.0
+                && playbackTimeMs - _prevVoicedTimeMs >= 0.0
+                && playbackTimeMs - _prevVoicedTimeMs <= 160.0)
+            {
+                double singerJump = Math.Abs(YinPitchDetector.SemitoneDiff(singerF0Hz, _prevVoicedSingerHz));
+                double refJump = Math.Abs(YinPitchDetector.SemitoneDiff(transposedRefHz, _prevVoicedRefHz));
+                if (singerJump > 2.8 && refJump < 1.0)
+                {
+                    funQuality *= 0.35;
+                    practiceQuality *= 0.35;
+                }
+            }
+
+            _prevVoicedSingerHz = singerF0Hz;
+            _prevVoicedRefHz = transposedRefHz;
+            _prevVoicedTimeMs = playbackTimeMs;
 
             _totalScoredFrames++;
             _totalFunPitchSum += funQuality;
@@ -219,34 +284,83 @@ namespace UltimateKtv.Playback
                 p.PracticePitchSum += practiceQuality;
             }
 
-            bool isOnPitch = Mode == PitchScoringMode.Fun ? absSemitones <= 1.5 : absSemitones <= 0.5;
+            bool isOnPitch = Mode == PitchScoringMode.Fun ? absSemitones <= 1.25 : absSemitones <= 0.50;
             double absCents = Math.Abs(centsError);
             if (isOnPitch)
             {
+                _consecutiveOnPitchFrames++;
                 _currentCombo++;
                 if (_currentCombo > _maxCombo) _maxCombo = _currentCombo;
-                _lastRatingTag = absCents <= 45.0 ? "PERFECT!" : (absCents <= 90.0 ? "GREAT!" : "GOOD");
+
+                if (_consecutiveOnPitchFrames >= 3
+                    && (_lastRatingBurstTimeMs < 0.0
+                        || playbackTimeMs < _lastRatingBurstTimeMs
+                        || playbackTimeMs - _lastRatingBurstTimeMs >= 750.0))
+                {
+                    _ratingEventId++;
+                    _lastRatingBurstTimeMs = playbackTimeMs;
+                    _lastRatingTag = absCents <= 40.0 ? "PERFECT!!" : (absCents <= 85.0 ? "GREAT!" : "GOOD");
+                }
             }
-            else if (singerF0Hz > 0.0)
+            else
             {
+                _consecutiveOnPitchFrames = 0;
                 _currentCombo = 0;
                 _lastRatingTag = "";
             }
 
+            // Asymmetric real-time dynamic EMA updates (drops faster than it climbs)
+            double comboBoost = Math.Min(0.06, _currentCombo * 0.002);
+            double funTarget = Math.Clamp(funQuality + comboBoost, 0.0, 1.0);
+            double alphaFun = funTarget >= _liveFunEma ? 0.055 : 0.095;
+            _liveFunEma += (funTarget - _liveFunEma) * alphaFun;
+
+            double pracTarget = Math.Clamp(practiceQuality + comboBoost * 0.5, 0.0, 1.0);
+            double alphaPrac = pracTarget >= _livePracticeEma ? 0.055 : 0.095;
+            _livePracticeEma += (pracTarget - _livePracticeEma) * alphaPrac;
+
             return BuildSnapshot(centsError, isOnPitch);
         }
 
-        /// <summary>取得目前總分（依當前 Mode 計算）。</summary>
-        public double GetCurrentScore()
+        /// <summary>取得即時動態分數（依當前 Mode 計算）。</summary>
+        public double GetLiveScore()
         {
-            return ComputeModeScore(
-                _totalFunPitchSum,
-                _totalPracticePitchSum,
-                _totalScoredFrames,
-                _totalMatchedTiming,
-                _totalExpectedVoiced,
-                Mode);
+            return Mode == PitchScoringMode.Fun
+                ? Math.Clamp(55.0 + 45.0 * _liveFunEma, 55.0, 100.0)
+                : Math.Clamp(100.0 * _livePracticeEma, 0.0, 100.0);
         }
+
+        /// <summary>取得整首結算總分（依當前 Mode 與涵蓋率計算）。</summary>
+        public double GetFinalScore()
+        {
+            double rawCoverage = _totalExpectedVoiced > 0
+                ? Math.Clamp((double)_totalMatchedTiming / _totalExpectedVoiced, 0.0, 1.0)
+                : 0.0;
+            double coverageFactor = Math.Clamp(rawCoverage / 0.72, 0.0, 1.0);
+            int minWarmup = Math.Min(45, Math.Max(1, (int)Math.Ceiling(_referenceVoicedCount * 0.5)));
+            double warmupFactor = Math.Clamp((double)_totalMatchedTiming / minWarmup, 0.0, 1.0);
+            double participation = coverageFactor * warmupFactor;
+
+            if (Mode == PitchScoringMode.Fun)
+            {
+                if (_totalScoredFrames == 0) return 60.0;
+                double avgQ = Math.Clamp(_totalFunPitchSum / _totalScoredFrames, 0.0, 1.0);
+                double effectiveQ = avgQ * (0.20 + 0.80 * participation);
+                double comboBonus = participation >= 0.5 ? Math.Min(2.5, _maxCombo * 0.05) : 0.0;
+                return Math.Clamp(60.0 + 40.0 * Math.Pow(effectiveQ, 0.85) + (effectiveQ > 0.2 ? comboBonus : 0.0), 60.0, 100.0);
+            }
+            else
+            {
+                if (_totalExpectedVoiced == 0) return 0.0;
+                double pitchAcc = _totalScoredFrames > 0
+                    ? Math.Clamp(_totalPracticePitchSum / _totalScoredFrames, 0.0, 1.0)
+                    : 0.0;
+                return Math.Clamp((0.75 * pitchAcc * warmupFactor + 0.25 * rawCoverage) * 100.0, 0.0, 100.0);
+            }
+        }
+
+        /// <summary>取得目前總分（委派至 GetFinalScore）。</summary>
+        public double GetCurrentScore() => GetFinalScore();
 
         /// <summary>取得逐句評分明細（Practice Mode 練歌報告用）。</summary>
         public IReadOnlyList<PhraseScore> GetPhraseBreakdown()
@@ -298,18 +412,20 @@ namespace UltimateKtv.Playback
 
         private static double ComputeFunFrameQuality(double absSemitones)
         {
-            // Fun mode: <= 1.5 semitones = 1.0, linear decay to 0.0 at 4.0 semitones
-            if (absSemitones <= 1.5) return 1.0;
-            if (absSemitones >= 4.0) return 0.0;
-            return 1.0 - (absSemitones - 1.5) / 2.5;
+            if (absSemitones <= 0.45) return 1.0;
+            if (absSemitones <= 1.00) return 1.0 - (absSemitones - 0.45) / (1.00 - 0.45) * (1.0 - 0.72);
+            if (absSemitones <= 1.80) return 0.72 - (absSemitones - 1.00) / (1.80 - 1.00) * (0.72 - 0.25);
+            if (absSemitones < 2.60) return 0.25 - (absSemitones - 1.80) / (2.60 - 1.80) * 0.25;
+            return 0.0;
         }
 
         private static double ComputePracticeFrameQuality(double absSemitones)
         {
-            // Practice mode: <= 0.35 semitones (35 cents) = 1.0, linear decay to 0.0 at 2.0 semitones
-            if (absSemitones <= 0.35) return 1.0;
-            if (absSemitones >= 2.0) return 0.0;
-            return 1.0 - (absSemitones - 0.35) / 1.65;
+            if (absSemitones <= 0.30) return 1.0;
+            if (absSemitones <= 0.75) return 1.0 - (absSemitones - 0.30) / (0.75 - 0.30) * (1.0 - 0.65);
+            if (absSemitones <= 1.40) return 0.65 - (absSemitones - 0.75) / (1.40 - 0.75) * (0.65 - 0.20);
+            if (absSemitones < 2.00) return 0.20 - (absSemitones - 1.40) / (2.00 - 1.40) * 0.20;
+            return 0.0;
         }
 
         private static double ComputeModeScore(
@@ -339,7 +455,16 @@ namespace UltimateKtv.Playback
 
         private LiveScoreSnapshot BuildSnapshot(double centsError, bool isOnPitch)
         {
-            double currentScore = GetCurrentScore();
+            double liveScore = GetLiveScore();
+            double scoreDelta = Math.Round(liveScore - _previousLiveScore, 1);
+            _previousLiveScore = liveScore;
+
+            double finalScore = GetFinalScore();
+            double rawCoverage = _totalExpectedVoiced > 0
+                ? Math.Clamp((double)_totalMatchedTiming / _totalExpectedVoiced, 0.0, 1.0)
+                : 0.0;
+            bool hasStartedSinging = _totalMatchedTiming >= Math.Min(12, Math.Max(3, _referenceVoicedCount / 4));
+
             double pitchAcc = _totalScoredFrames > 0
                 ? (Mode == PitchScoringMode.Fun ? _totalFunPitchSum / _totalScoredFrames : _totalPracticePitchSum / _totalScoredFrames) * 100.0
                 : 0.0;
@@ -347,7 +472,7 @@ namespace UltimateKtv.Playback
                 ? (double)_totalMatchedTiming / _totalExpectedVoiced * 100.0
                 : 0.0;
 
-            double phraseScore = currentScore;
+            double phraseScore = finalScore;
             if (_activePhraseIdx >= 0 && _activePhraseIdx < _phrases.Count)
             {
                 var p = _phrases[_activePhraseIdx];
@@ -357,7 +482,7 @@ namespace UltimateKtv.Playback
             }
 
             return new LiveScoreSnapshot(
-                Math.Round(currentScore, 1),
+                Math.Round(liveScore, 1),
                 Math.Round(phraseScore, 1),
                 Math.Round(pitchAcc, 1),
                 Math.Round(timingAcc, 1),
@@ -366,7 +491,12 @@ namespace UltimateKtv.Playback
                 Mode,
                 _currentCombo,
                 _maxCombo,
-                _lastRatingTag);
+                _lastRatingTag,
+                _ratingEventId,
+                Math.Round(finalScore, 1),
+                Math.Round(rawCoverage * 100.0, 1),
+                hasStartedSinging,
+                scoreDelta);
         }
 
         private PitchSample? FindNearestReference(double timeMs, double maxGapMs)

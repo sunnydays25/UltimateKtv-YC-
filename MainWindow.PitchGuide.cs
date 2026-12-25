@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Threading;
+using System.Windows.Threading;
 using NAudio.Wave;
 using UltimateKtv.Infrastructure;
 using UltimateKtv.Playback;
@@ -10,8 +11,8 @@ namespace UltimateKtv
     public partial class MainWindow
     {
         private const float LiveMicMinRms = 0.028f;
-        private const double LiveMicMinConfidence = 0.55;
-        private const int MinConsecutiveVoicedFrames = 5;
+        private const double LiveMicMinConfidence = 0.68;
+        private const int MinConsecutiveVoicedFrames = 8;
 
         private readonly PitchScorer _pitchScorer = new() { Mode = PitchScoringMode.Fun };
         private readonly YinPitchDetector _yinDetector = new(minRms: LiveMicMinRms);
@@ -24,6 +25,12 @@ namespace UltimateKtv
         private double _latestMicConfidence;
         private long _latestMicTickMs;
         private double _lastPlaybackTimeMs;
+        private double _lastKnownPlayerPosMs;
+        private long _lastKnownPlayerPosTick;
+        private double _lastPitchAcc;
+        private double _lastCoverage;
+        private int _lastMaxCombo;
+        private DispatcherTimer? _pitchAnimTimer;
         private bool _pitchGuideInitialized;
         private bool _pitchTrackLoaded;
         private WaveInEvent? _standaloneMic;
@@ -80,6 +87,12 @@ namespace UltimateKtv
         private void StartPitchGuideForSong(string? filePath)
         {
             _pitchTrackLoaded = false;
+            _pitchAnimTimer?.Stop();
+            _lastKnownPlayerPosMs = 0.0;
+            _lastKnownPlayerPosTick = 0;
+            _lastPitchAcc = 0.0;
+            _lastCoverage = 0.0;
+            _lastMaxCombo = 0;
             _yinDetector.Reset();
             _pitchScorer.ResetScore();
             ResetMicPitchBuffer();
@@ -198,13 +211,66 @@ namespace UltimateKtv
             _videoDisplayWindow.PitchGuideOverlay.LoadReference(_pitchScorer.ReferenceTrack);
             _videoDisplayWindow.PitchGuideOverlay.IsEnabled = true;
             StartStandaloneMicIfNeeded();
+            EnsurePitchAnimTimerRunning();
             UpdatePitchGuide(Volatile.Read(ref _lastPlaybackTimeMs));
             AppLogger.Log($"[PitchGuide] Loaded {_pitchScorer.ReferenceTrack.Count} reference frames from '{pitchPath}'");
+        }
+
+        private void EnsurePitchAnimTimerRunning()
+        {
+            if (_pitchAnimTimer == null)
+            {
+                _pitchAnimTimer = new DispatcherTimer
+                {
+                    Interval = TimeSpan.FromMilliseconds(45)
+                };
+                _pitchAnimTimer.Tick += PitchAnimTimer_Tick;
+            }
+            if (!_pitchAnimTimer.IsEnabled)
+            {
+                _pitchAnimTimer.Start();
+            }
+        }
+
+        private void PitchAnimTimer_Tick(object? sender, EventArgs e)
+        {
+            if (_videoDisplayWindow == null) return;
+
+            if (_pitchTrackLoaded && ktvPlayer != null && ktvPlayer.IsPlaying)
+            {
+                double interpMs = _lastKnownPlayerPosMs + Math.Clamp(Environment.TickCount64 - _lastKnownPlayerPosTick, 0, 140);
+                _videoDisplayWindow.PitchGuideOverlay.AnimateTick(interpMs);
+            }
+            else if (_videoDisplayWindow.PitchGuideOverlay.IsPreviewActive)
+            {
+                double interpMs = _lastKnownPlayerPosMs + Math.Clamp(Environment.TickCount64 - _lastKnownPlayerPosTick, 0, 140);
+                _videoDisplayWindow.PitchGuideOverlay.AnimateTick(interpMs);
+            }
+            else if (!_pitchTrackLoaded)
+            {
+                _pitchAnimTimer?.Stop();
+            }
+        }
+
+        public void TriggerPreviewPitchFx()
+        {
+            if (_videoDisplayWindow == null) return;
+            _videoDisplayWindow.PitchGuideOverlay.IsEnabled = true;
+            _videoDisplayWindow.PitchGuideOverlay.TriggerPreviewBurst(92.0, "PERFECT!!", 18);
+            EnsurePitchAnimTimerRunning();
+        }
+
+        public void TriggerPreviewScoreSummary()
+        {
+            if (_videoDisplayWindow == null) return;
+            _videoDisplayWindow.ShowScoreSummary(93.0, PitchScoringMode.Fun, durationMs: 6000, pitchAcc: 91.0, coverage: 95.0, maxCombo: 24);
         }
 
         private void UpdatePitchGuide(double currentPositionMs)
         {
             Volatile.Write(ref _lastPlaybackTimeMs, currentPositionMs);
+            _lastKnownPlayerPosMs = currentPositionMs;
+            _lastKnownPlayerPosTick = Environment.TickCount64;
             UpdateDuetAutoSwitch(currentPositionMs);
 
             if (!_pitchTrackLoaded || _videoDisplayWindow == null) return;
@@ -222,6 +288,9 @@ namespace UltimateKtv
             }
 
             var snapshot = _pitchScorer.EvaluateFrame(currentPositionMs, f0, conf);
+            _lastPitchAcc = snapshot.PitchAccuracyPercent;
+            _lastCoverage = snapshot.CoveragePercent;
+            _lastMaxCombo = Math.Max(_lastMaxCombo, snapshot.MaxCombo);
             _videoDisplayWindow.PitchGuideOverlay.Update(
                 currentPositionMs,
                 f0,
@@ -231,9 +300,13 @@ namespace UltimateKtv
 
         private void StopPitchGuideForSong(bool songFinishedNaturally)
         {
-            bool shouldShowScore = songFinishedNaturally && _pitchTrackLoaded && _pitchScorer.TotalScoredFrames > 0;
-            double finalScore = shouldShowScore ? _pitchScorer.GetCurrentScore() : 0.0;
+            _pitchAnimTimer?.Stop();
+            bool shouldShowScore = songFinishedNaturally && _pitchTrackLoaded && _pitchScorer.TotalScoredFrames >= 25;
+            double finalScore = shouldShowScore ? _pitchScorer.GetFinalScore() : 0.0;
             var mode = _pitchScorer.Mode;
+            double pitchAcc = _lastPitchAcc;
+            double coverage = _lastCoverage;
+            int maxCombo = _lastMaxCombo;
 
             _pitchTrackLoaded = false;
             _yinDetector.Reset();
@@ -247,8 +320,8 @@ namespace UltimateKtv
 
                 if (shouldShowScore)
                 {
-                    _videoDisplayWindow.ShowScoreSummary(finalScore, mode, durationMs: 5000);
-                    AppLogger.Log($"[PitchGuide] Song finished score: {Math.Round(finalScore):F0} ({mode}), frames={_pitchScorer.TotalScoredFrames}");
+                    _videoDisplayWindow.ShowScoreSummary(finalScore, mode, durationMs: 6000, pitchAcc: pitchAcc, coverage: coverage, maxCombo: maxCombo);
+                    AppLogger.Log($"[PitchGuide] Song finished score: {Math.Round(finalScore):F0} ({mode}), acc={pitchAcc:F0}%, cov={coverage:F0}%, maxCombo={maxCombo}, frames={_pitchScorer.TotalScoredFrames}");
                 }
             }
             StopDuetForSong();

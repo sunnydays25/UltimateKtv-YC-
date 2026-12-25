@@ -22,6 +22,13 @@ UltimateKtv 是一套針對 Windows 平台開發的專業 KTV 點歌與播放系
 - **配色與多國語言**：可自訂配色 (`SampleSettings/` 有範本，`StyleSimulator.exe` 可即時預覽)；介面語言檔放在 `Languages/`，可自行新增。
 - **自動更新**：從 GitHub Release 檢查並套用新版本。Release 附一份 `update.json` 清單，把發佈檔案分成主程式、Codec、Codec_x86、Tools 四個元件 (若與加歌程式 SongMgr 一起發佈則多一個 SongMgr 元件)；更新時依檔案 SHA256 比對，只下載有變動的元件 (例如只改主程式時不必重抓解碼器與工具)；歌庫、SongMgr 的歌庫/自訂語系會保留不覆蓋；使用者可能自行更新的工具 (`yt-dlp`/`yt-dlp_x86`/`ffmpeg`) 採「沒動過才更新」——與上次安裝的版本相同 (沒改過) 才更新成新版，被你 `yt-dlp -U` 或手動換過就保留、不蓋回 (基準記在執行目錄的 `update-baseline.json`)；Codec/Codec_x86 與 `ffplay`/`ffprobe` 維持雜湊同步。若該版本沒有一起發佈 SongMgr，更新時會改從加歌程式自己的 Release (`JordanChiang/SongMgr`) 補上並保持更新 (同樣依 SHA256 只抓有變動的元件)：兩邊共用的 Codec_x86 是同一份、工具 exe 又依「沒動過才更新」處理，因此補 SongMgr 時通常只下載加歌程式本體 (`CrazyKTV_SongMgr.exe`、`SQLite.Interop.dll` 與 `SongMgr\` 資料；若本機還沒有 `ffplay`/`ffprobe` 則會補下載一次工具)，讓加歌程式自動安裝、不必手動下載。也可直接執行 `UltimateKtv.Updater.exe` 手動檢查 (x64 / x86 放在同一個資料夾時，依作業系統位元選擇要更新與啟動的主程式)。
 
+### AI 歡唱強化功能 (AI Karaoke Features)
+
+- **AI 雙行逐字動態歌詞**：自動產出 `.ass` 雙行卡拉 OK 逐字變色字幕；內建繁簡雙向智慧檢索（LRCLIB 雲端快車道秒級匹配 + Whisper 本地 AI 背景慢車道轉錄對齊），具備中日英韓多語系防誤轉保護，並支援介面與遠端手動補歌詞／重新抓取。
+- **對唱／合唱多色歌詞與開場選角**：智慧辨識男女對唱、合唱及任意雙歌手名稱標記（如歌手 A / 歌手 B / 合唱），以專屬雙色與合唱色區分歌詞段落；開唱前可於畫面互動選角（獨唱、分飾角色或合唱），自動聯動切換原唱／伴唱輔助。
+- **YouTube 點播與檔案管理強化**：支援 YouTube 純淨背景模式（隱藏原片內嵌字幕／雜訊干擾，凸顯動態歌詞）、啟動時自動載入 YouTube 點播紀錄、單首歌曲同步更名與刪除時連帶清理衍生檔（字幕、音準快取等），以及 YouTube 歌庫隨機播放。
+- **即時音準導引與街機風 3D 動態評分**：電視畫面即時繪製參考音高導引帶與演唱游標，搭配破框 3D 霓虹玻璃計分牌與動態評語爆發特效（`PERFECT!!` / `GREAT!` / `GOOD` / `COMBO` 連擊粒子）；採用防說話滑音誤判的即時升降動態評分引擎，並於曲終呈現大型 3D 總結算等級卡（`SSS` ~ `C`、音準、完成度與最高連擊）。
+
 ---
 
 ## 畫面截圖 (Screenshots)

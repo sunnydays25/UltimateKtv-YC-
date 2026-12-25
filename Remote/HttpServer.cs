@@ -19,6 +19,7 @@ public class HttpServer : IDisposable
 {
 	/// <summary>手機指令對主程式的操作 (切到 UI 執行緒)；伺服器啟動前設定。</summary>
 	public RemoteControl Remote = null!;
+	private MainWindow? _mainWindow;
 
 	private IWebHost? _webHost;
 	private readonly string _ipAddress;
@@ -268,6 +269,44 @@ public class HttpServer : IDisposable
 		if (queryType == "events")
 		{
 			await HandleSSE(context);
+			return;
+		}
+
+		// Loopback-only QA preview trigger endpoints
+		if (queryType == "previewpitchfx" || queryType == "previewscoresummary")
+		{
+			var remoteIp = context.Connection.RemoteIpAddress;
+			var normalizedIp = remoteIp != null && remoteIp.IsIPv4MappedToIPv6 ? remoteIp.MapToIPv4() : remoteIp;
+			if (normalizedIp == null || !System.Net.IPAddress.IsLoopback(normalizedIp))
+			{
+				context.Response.StatusCode = 403;
+				context.Response.ContentType = "application/json; charset=UTF-8";
+				await context.Response.WriteAsync(JsonConvert.SerializeObject(new { ok = false, error = "loopback only" }), Encoding.UTF8);
+				return;
+			}
+
+			var mw = _mainWindow;
+			if (mw == null)
+			{
+				context.Response.StatusCode = 503;
+				context.Response.ContentType = "application/json; charset=UTF-8";
+				await context.Response.WriteAsync(JsonConvert.SerializeObject(new { ok = false, error = "main window unavailable" }), Encoding.UTF8);
+				return;
+			}
+
+			if (queryType == "previewpitchfx")
+			{
+				mw.Dispatcher.Invoke(() => mw.TriggerPreviewPitchFx());
+			}
+			else
+			{
+				mw.Dispatcher.Invoke(() => mw.TriggerPreviewScoreSummary());
+			}
+
+			context.Response.StatusCode = 200;
+			context.Response.ContentType = "application/json; charset=UTF-8";
+			context.Response.Headers["Server"] = "UltimateKTV-Remote-Server";
+			await context.Response.WriteAsync(JsonConvert.SerializeObject(new { ok = true }), Encoding.UTF8);
 			return;
 		}
 
@@ -705,6 +744,7 @@ public class HttpServer : IDisposable
 		{
 			debugLog($"Starting HTTP server on {ipAddress}:{port} (attempt {attempt}/{attempts})...");
 			var httpServer = new HttpServer(ipAddress, port);
+			httpServer._mainWindow = mainWindow;
 			httpServer.Remote = new RemoteControl(mainWindow);
 			try
 			{

@@ -37,7 +37,7 @@ namespace UltimateKtv
         /// <summary>
         /// 顯示不在視覺樹中的元素 (例如加了留白的歌詞複本)，左上角對齊 anchor 的位置加上 offset。
         /// </summary>
-        TvOverlayItem? ShowDetached(FrameworkElement detached, double width, FrameworkElement anchor, Vector offset);
+        TvOverlayItem? ShowDetached(FrameworkElement detached, double width, FrameworkElement anchor, Vector offset, string? slot = null);
 
         /// <summary>
         /// 在 canvas 範圍內把 text 由右往左捲動 (裁切在 canvas 左右邊界)，完成 repeatCount 次後呼叫 onFinished。
@@ -58,7 +58,7 @@ namespace UltimateKtv
 
         public bool IsComposited => false;
         public TvOverlayItem? ShowStatic(FrameworkElement element, string? slot = null) => null;
-        public TvOverlayItem? ShowDetached(FrameworkElement detached, double width, FrameworkElement anchor, Vector offset) => null;
+        public TvOverlayItem? ShowDetached(FrameworkElement detached, double width, FrameworkElement anchor, Vector offset, string? slot = null) => null;
         public TvOverlayItem? StartScroll(FrameworkElement text, FrameworkElement canvas, double y, double textWidth,
             double durationMs, int repeatCount, int holdMs, Dispatcher dispatcher, Action onFinished) => null;
         public void Remove(TvOverlayItem? item) { }
@@ -97,7 +97,7 @@ namespace UltimateKtv
                 slot));
         }
 
-        public TvOverlayItem? ShowDetached(FrameworkElement detached, double width, FrameworkElement anchor, Vector offset)
+        public TvOverlayItem? ShowDetached(FrameworkElement detached, double width, FrameworkElement anchor, Vector offset, string? slot = null)
         {
             if (!TryGetScale(out double scale)) return null;
             anchor.UpdateLayout();
@@ -106,7 +106,8 @@ namespace UltimateKtv
             var origin = anchor.TranslatePoint(new Point(0, 0), _root) + offset;
             return Wrap(_osd.ShowStatic(bmp,
                 (int)Math.Round(origin.X * scale),
-                (int)Math.Round(origin.Y * scale)));
+                (int)Math.Round(origin.Y * scale),
+                slot));
         }
 
         public TvOverlayItem? StartScroll(FrameworkElement text, FrameworkElement canvas, double y, double textWidth,

@@ -115,4 +115,157 @@ public sealed class PitchTests
         double errDisabled = PitchScorer.ComputeSignedSemitoneError(220.0, 440.0, allowOctaveEquivalence: false);
         Assert.True(Math.Abs(errDisabled + 12.0) < 1e-6);
     }
+
+    [Fact]
+    public void PitchScorer_BriefSpeechBurst_DoesNotJumpTo100()
+    {
+        var scorer = new PitchScorer
+        {
+            Mode = PitchScoringMode.Fun,
+            LatencyCompensationMs = 0
+        };
+        var reference = new List<PitchSample>();
+        for (int i = 0; i < 400; i++)
+        {
+            reference.Add(new PitchSample(i * 50.0, 440.0, 0.95));
+        }
+        scorer.LoadReference(reference);
+
+        // 8 frames of unstable/spoken pitch jumps
+        double[] semitoneOffsets = { 0.0, 4.5, -3.5, 5.0, -4.0, 3.5, -5.0, 4.0 };
+        LiveScoreSnapshot snap = default!;
+        for (int i = 0; i < semitoneOffsets.Length; i++)
+        {
+            double spokenHz = PitchScorer.TransposeHz(440.0, (int)Math.Round(semitoneOffsets[i]));
+            snap = scorer.EvaluateFrame(i * 50.0, spokenHz, 0.85);
+        }
+
+        // Followed by silence
+        for (int i = semitoneOffsets.Length; i < semitoneOffsets.Length + 10; i++)
+        {
+            snap = scorer.EvaluateFrame(i * 50.0, 0.0, 0.0);
+        }
+
+        Assert.True(!snap.HasStartedSinging || snap.CurrentScore < 76.0,
+            $"Expected brief speech burst not to inflate live score, got HasStartedSinging={snap.HasStartedSinging}, CurrentScore={snap.CurrentScore}");
+        Assert.True(scorer.GetFinalScore() < 70.0,
+            $"Expected final score < 70 after brief speech burst, got {scorer.GetFinalScore()}");
+    }
+
+    [Fact]
+    public void PitchScorer_LiveScore_RisesOnGoodSinging_AndDropsOnOffPitchOrSilence()
+    {
+        var scorer = new PitchScorer
+        {
+            Mode = PitchScoringMode.Fun,
+            LatencyCompensationMs = 0
+        };
+        var reference = new List<PitchSample>();
+        for (int i = 0; i < 200; i++)
+        {
+            reference.Add(new PitchSample(i * 50.0, 440.0, 0.95));
+        }
+        scorer.LoadReference(reference);
+
+        // 50 frames on-pitch
+        LiveScoreSnapshot afterGood = default!;
+        for (int i = 0; i < 50; i++)
+        {
+            afterGood = scorer.EvaluateFrame(i * 50.0, 440.0, 0.95);
+        }
+        Assert.True(afterGood.CurrentScore > 84.0,
+            $"Expected live score > 84 after 50 on-pitch frames, got {afterGood.CurrentScore}");
+
+        // 12 frames +4 semitones off-pitch
+        double offPitchHz = PitchScorer.TransposeHz(440.0, 4);
+        LiveScoreSnapshot afterOffPitch = default!;
+        for (int i = 50; i < 62; i++)
+        {
+            afterOffPitch = scorer.EvaluateFrame(i * 50.0, offPitchHz, 0.90);
+        }
+        Assert.True(afterGood.CurrentScore - afterOffPitch.CurrentScore >= 10.0,
+            $"Expected live score to drop >= 10 pts on off-pitch singing (was {afterGood.CurrentScore}, now {afterOffPitch.CurrentScore})");
+
+        // 30 silent vocal frames
+        LiveScoreSnapshot afterSilence = default!;
+        for (int i = 62; i < 92; i++)
+        {
+            afterSilence = scorer.EvaluateFrame(i * 50.0, 0.0, 0.0);
+        }
+        Assert.True(afterSilence.CurrentScore < afterOffPitch.CurrentScore,
+            $"Expected live score to drop further during silence (was {afterOffPitch.CurrentScore}, now {afterSilence.CurrentScore})");
+    }
+
+    [Fact]
+    public void PitchScorer_RatingBurst_ClearsOnSilenceAndRespectsCooldown()
+    {
+        var scorer = new PitchScorer
+        {
+            Mode = PitchScoringMode.Fun,
+            LatencyCompensationMs = 0
+        };
+        var reference = new List<PitchSample>();
+        for (int i = 0; i < 20; i++)
+        {
+            reference.Add(new PitchSample(i * 50.0, 440.0, 0.95));
+        }
+        scorer.LoadReference(reference);
+
+        var snap0 = scorer.EvaluateFrame(0.0, 440.0, 0.95);
+        var snap1 = scorer.EvaluateFrame(50.0, 440.0, 0.95);
+        var snap2 = scorer.EvaluateFrame(100.0, 440.0, 0.95);
+
+        Assert.Equal(0, snap0.RatingEventId);
+        Assert.Equal(0, snap1.RatingEventId);
+        Assert.Equal(1, snap2.RatingEventId);
+        Assert.Equal("PERFECT!!", snap2.RatingTag);
+
+        // Next frame within 100ms respects cooldown and keeps RatingEventId == 1
+        var snap3 = scorer.EvaluateFrame(150.0, 440.0, 0.95);
+        Assert.Equal(1, snap3.RatingEventId);
+
+        // Silent frame clears RatingTag
+        var snapSilent = scorer.EvaluateFrame(200.0, 0.0, 0.0);
+        Assert.Equal("", snapSilent.RatingTag);
+    }
+
+    [Fact]
+    public void PitchScorer_WholeSongFinalScore_PenalizesLowCoverage()
+    {
+        var reference = new List<PitchSample>();
+        for (int i = 0; i < 300; i++)
+        {
+            reference.Add(new PitchSample(i * 50.0, 440.0, 0.95));
+        }
+
+        // Low coverage: 15 voiced frames (5%)
+        var lowScorer = new PitchScorer
+        {
+            Mode = PitchScoringMode.Fun,
+            LatencyCompensationMs = 0
+        };
+        lowScorer.LoadReference(reference);
+        for (int i = 0; i < 300; i++)
+        {
+            if (i < 15) lowScorer.EvaluateFrame(i * 50.0, 440.0, 0.95);
+            else lowScorer.EvaluateFrame(i * 50.0, 0.0, 0.0);
+        }
+        Assert.True(lowScorer.GetFinalScore() < 72.0,
+            $"Expected low-coverage final score < 72, got {lowScorer.GetFinalScore()}");
+
+        // High coverage: 250 voiced frames (83%)
+        var highScorer = new PitchScorer
+        {
+            Mode = PitchScoringMode.Fun,
+            LatencyCompensationMs = 0
+        };
+        highScorer.LoadReference(reference);
+        for (int i = 0; i < 300; i++)
+        {
+            if (i < 250) highScorer.EvaluateFrame(i * 50.0, 440.0, 0.95);
+            else highScorer.EvaluateFrame(i * 50.0, 0.0, 0.0);
+        }
+        Assert.True(highScorer.GetFinalScore() >= 95.0,
+            $"Expected high-coverage final score >= 95, got {highScorer.GetFinalScore()}");
+    }
 }

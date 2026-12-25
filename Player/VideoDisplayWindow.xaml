@@ -13,8 +13,8 @@
                                        Panel.ZIndex="60"
                                        HorizontalAlignment="Stretch"
                                        VerticalAlignment="Top"
-                                       Height="155"
-                                       Margin="24,88,24,0"
+                                       Height="250"
+                                       Margin="24,80,24,0"
                                        IsHitTestVisible="False"
                                        Visibility="Collapsed" />
 
