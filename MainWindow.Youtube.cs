@@ -185,6 +185,10 @@ namespace UltimateKtv
                     YoutubeStatusText.Text = $" {aiProcessingStatus}";
                     YoutubeStatusText.Visibility = Visibility.Visible;
                 }
+                if (!isCurrentlyPlaying)
+                {
+                    _videoDisplayWindow?.ShowAiProcessingBanner(aiProcessingStatus);
+                }
 
                 try
                 {
@@ -197,6 +201,7 @@ namespace UltimateKtv
                 }
                 finally
                 {
+                    _videoDisplayWindow?.HideAiProcessingBanner();
                     if (YoutubeStatusText != null)
                     {
                         YoutubeStatusText.Text = string.Empty;

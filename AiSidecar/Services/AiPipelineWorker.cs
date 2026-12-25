@@ -268,6 +268,12 @@ public sealed class AiPipelineWorker : IDisposable
     private static string ToTraditionalChinese(string text)
     {
         if (string.IsNullOrEmpty(text)) return text;
+        // 多國語言保護：若含日文假名 (ぁ-ん/ァ-ン) 或韓文諺文 (가-힣)，保持原語言不轉繁體
+        foreach (char c in text)
+        {
+            if ((c >= 0x3040 && c <= 0x30FF) || (c >= 0xAC00 && c <= 0xD7AF))
+                return text;
+        }
         const uint LCMAP_TRADITIONAL_CHINESE = 0x04000000;
         int len = LCMapStringEx("zh-TW", LCMAP_TRADITIONAL_CHINESE, text, text.Length, null, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
         if (len <= 0) return text;

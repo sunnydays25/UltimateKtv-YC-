@@ -265,7 +265,7 @@ namespace UltimateKtv
                 dc.DrawEllipse(new SolidColorBrush(dotColor), new Pen(Brushes.White, 1.5), latestPt.Value, 5, 5);
             }
 
-            // 6. Score & mode badge (top-right): show "--" until mic singing is actually scored
+            // 6. Score, mode badge, PERFECT/GREAT/GOOD rating & COMBO (top-right)
             if (_score != null)
             {
                 string modeTag = _score.Mode == PitchScoringMode.Fun ? "歡唱" : "練歌";
@@ -275,6 +275,27 @@ namespace UltimateKtv
                     text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
                     ScoreTypeface, 18.0, Brushes.White, dpi);
                 dc.DrawText(ft, new Point(Math.Max(12, w - ft.Width - 18), 10));
+
+                if (!string.IsNullOrEmpty(_score.RatingTag))
+                {
+                    var ratingBrush = _score.RatingTag == "PERFECT!"
+                        ? new SolidColorBrush(Color.FromArgb(255, 255, 215, 64))
+                        : (_score.RatingTag == "GREAT!"
+                            ? new SolidColorBrush(Color.FromArgb(255, 76, 255, 130))
+                            : new SolidColorBrush(Color.FromArgb(255, 100, 210, 255)));
+                    var ratingFt = new FormattedText(
+                        _score.RatingTag, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                        ScoreTypeface, 22.0, ratingBrush, dpi);
+                    dc.DrawText(ratingFt, new Point(Math.Max(12, w - ratingFt.Width - 18), 38));
+                }
+
+                if (_score.CurrentCombo >= 3)
+                {
+                    var comboFt = new FormattedText(
+                        $"{_score.CurrentCombo} COMBO", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                        ScoreTypeface, 16.0, new SolidColorBrush(Color.FromArgb(235, 255, 235, 150)), dpi);
+                    dc.DrawText(comboFt, new Point(Math.Max(12, w - comboFt.Width - 18), 68));
+                }
             }
         }
 

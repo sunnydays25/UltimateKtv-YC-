@@ -159,7 +159,7 @@ namespace UltimateKtv
         /// <summary>Phase 3 捲動式音準導引帶疊加控制器。</summary>
         public PitchGuideOverlay PitchGuideOverlay => _pitchGuideOverlay ??= new PitchGuideOverlay(TvOverlay, PitchGuideRibbon);
 
-        /// <summary>歌曲結束時於電視畫面顯示總分卡片（預設 5 秒自動隱藏）。</summary>
+        /// <summary>歌曲結束時於電視畫面顯示總分與 S/A/B/C 等級卡片（預設 5 秒自動隱藏）。</summary>
         public void ShowScoreSummary(double totalScore, UltimateKtv.Playback.PitchScoringMode mode, int durationMs = 5000)
         {
             if (ScoreSummaryBanner == null || ScoreSummaryValueText == null) return;
@@ -167,6 +167,8 @@ namespace UltimateKtv
             HideScoreSummary();
 
             string modeLabel = mode == UltimateKtv.Playback.PitchScoringMode.Fun ? "歡唱模式" : "練歌模式";
+            string grade = totalScore >= 90 ? "S" : (totalScore >= 80 ? "A" : (totalScore >= 70 ? "B" : "C"));
+            if (ScoreSummaryTitleText != null) ScoreSummaryTitleText.Text = $"演唱結算  [{grade} 級]";
             ScoreSummaryValueText.Text = $"{Math.Round(totalScore):F0} 分 ({modeLabel})";
 
             if (TvOverlay.IsComposited)
@@ -187,6 +189,29 @@ namespace UltimateKtv
             _scoreSummaryTimer.Tick += ScoreSummaryTimer_Tick;
             _scoreSummaryTimer.Start();
         }
+
+        /// <summary>在電視畫面中央顯示醒目的 AI 匯入處理中載入卡片，完成後呼叫 HideAiProcessingBanner 關閉。</summary>
+        public void ShowAiProcessingBanner(string statusMessage)
+        {
+            if (ScoreSummaryBanner == null || ScoreSummaryValueText == null) return;
+            HideScoreSummary();
+
+            if (ScoreSummaryTitleText != null) ScoreSummaryTitleText.Text = "⏳ AI 匯入處理中";
+            ScoreSummaryValueText.Text = statusMessage;
+
+            if (TvOverlay.IsComposited)
+            {
+                ScoreSummaryBanner.Visibility = Visibility.Visible;
+                ScoreSummaryBanner.UpdateLayout();
+                _scoreSummaryOverlay = TvOverlay.ShowStatic(ScoreSummaryBanner, "pitch-score-summary");
+            }
+            else
+            {
+                ScoreSummaryBanner.Visibility = Visibility.Visible;
+            }
+        }
+
+        public void HideAiProcessingBanner() => HideScoreSummary();
 
         public void HideScoreSummary()
         {

@@ -34,7 +34,10 @@ namespace UltimateKtv.Playback
         double TimingAccuracyPercent,
         double CentsError,
         bool IsOnPitch,
-        PitchScoringMode Mode);
+        PitchScoringMode Mode,
+        int CurrentCombo = 0,
+        int MaxCombo = 0,
+        string RatingTag = "");
 
     /// <summary>
     /// 雙模式 KTV 音準評分引擎：
@@ -79,6 +82,9 @@ namespace UltimateKtv.Playback
 
         private int _totalExpectedVoiced;
         private int _totalMatchedTiming;
+        private int _currentCombo;
+        private int _maxCombo;
+        private string _lastRatingTag = "";
         private int _totalScoredFrames;
         private double _totalFunPitchSum;
         private double _totalPracticePitchSum;
@@ -139,6 +145,9 @@ namespace UltimateKtv.Playback
         {
             _totalExpectedVoiced = 0;
             _totalMatchedTiming = 0;
+            _currentCombo = 0;
+            _maxCombo = 0;
+            _lastRatingTag = "";
             _totalScoredFrames = 0;
             _totalFunPitchSum = 0.0;
             _totalPracticePitchSum = 0.0;
@@ -211,6 +220,19 @@ namespace UltimateKtv.Playback
             }
 
             bool isOnPitch = Mode == PitchScoringMode.Fun ? absSemitones <= 1.5 : absSemitones <= 0.5;
+            double absCents = Math.Abs(centsError);
+            if (isOnPitch)
+            {
+                _currentCombo++;
+                if (_currentCombo > _maxCombo) _maxCombo = _currentCombo;
+                _lastRatingTag = absCents <= 45.0 ? "PERFECT!" : (absCents <= 90.0 ? "GREAT!" : "GOOD");
+            }
+            else if (singerF0Hz > 0.0)
+            {
+                _currentCombo = 0;
+                _lastRatingTag = "";
+            }
+
             return BuildSnapshot(centsError, isOnPitch);
         }
 
@@ -341,7 +363,10 @@ namespace UltimateKtv.Playback
                 Math.Round(timingAcc, 1),
                 Math.Round(centsError, 1),
                 isOnPitch,
-                Mode);
+                Mode,
+                _currentCombo,
+                _maxCombo,
+                _lastRatingTag);
         }
 
         private PitchSample? FindNearestReference(double timeMs, double maxGapMs)
