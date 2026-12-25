@@ -25,7 +25,7 @@ public sealed partial class LrclibClient : IDisposable
     [GeneratedRegex(@"\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]")]
     private static partial Regex LrcTimestampRegex();
 
-    [GeneratedRegex(@"[\[\(【（][^\]\)】）]*[\]\)】）]|[《》「」『』]")]
+    [GeneratedRegex(@"[\[\(【（『「][^\]\)】）』」]*[\]\)】）』」]|[《》]")]
     private static partial Regex TitleNoiseRegex();
 
     public static string CleanSearchTitle(string rawTitle)

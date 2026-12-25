@@ -170,8 +170,15 @@ namespace UltimateKtv
                 var ordered = song.Clone();
                 ordered.Duration = YoutubeDuration.Format(lengthSeconds);
 
-                // MicNook 風格匯入體驗：點播前真正等待 AI Sidecar 完成歌詞 (.ass) 與音準 (.pitch) 才開播
-                const string aiProcessingStatus = "AI 處理中（歌詞與音準）...";
+                // 依使用者體驗原則：
+                // - 沒有正在播歌（閒置）：等 LRCLIB 歌詞 + 音準分析（最多 35 秒，絕不卡在 5 分鐘 Whisper）即盡快開播，全程顯示進度
+                // - 正在播歌中：已有歌在播，可從容等背景 AI 完成（最多 3 分鐘）再排入待播清單
+                bool isCurrentlyPlaying = !string.IsNullOrEmpty(PlayingFilePath);
+                TimeSpan aiWaitTimeout = isCurrentlyPlaying ? TimeSpan.FromMinutes(3) : TimeSpan.FromSeconds(35);
+                string aiProcessingStatus = isCurrentlyPlaying
+                    ? "背景 AI 處理中（歌詞與音準，不影響目前播放）..."
+                    : "AI 處理中（搜尋歌詞與分析音準，約 15 秒）...";
+
                 HttpServer.BroadcastEvent("YoutubeProgress", new { videoId = e.Job.VideoId, percentage = 99, status = aiProcessingStatus });
                 if (YoutubeStatusText != null)
                 {
@@ -186,7 +193,7 @@ namespace UltimateKtv
                         song.SongName,
                         null,
                         lengthSeconds > 0 ? lengthSeconds : null,
-                        TimeSpan.FromMinutes(5));
+                        aiWaitTimeout);
                 }
                 finally
                 {

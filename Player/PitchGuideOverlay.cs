@@ -242,7 +242,8 @@ namespace UltimateKtv
                 }
                 else
                 {
-                    _ribbon.Visibility = _tvOverlay.IsComposited ? Visibility.Hidden : Visibility.Visible;
+                    // MpvTvOverlay.ShowStatic 點陣化需要元素為 Visible 才會觸發 WPF OnRender
+                    _ribbon.Visibility = Visibility.Visible;
                 }
             }
         }
