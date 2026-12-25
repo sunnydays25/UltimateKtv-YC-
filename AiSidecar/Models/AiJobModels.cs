@@ -40,8 +40,8 @@ public sealed class AiJobRequest
     public string? Artist { get; init; }
     public double? DurationSeconds { get; init; }
     public bool GenerateLyrics { get; init; } = true;
-    public bool GenerateAccompaniment { get; init; } = false; // Phase 2 啟用
-    public bool GeneratePitch { get; init; } = true;          // Phase 3 啟用
+    public bool GenerateAccompaniment { get; init; } = true; // Phase 2 HT-Demucs 伴奏
+    public bool GeneratePitch { get; init; } = true;         // Phase 3 音準旋律
     public bool ForceOverwriteAss { get; init; } = false;     // 預設絕不覆蓋既有手作 .ass
 }
 

@@ -181,7 +181,7 @@ namespace UltimateKtv.Infrastructure
                         Artist = artist,
                         DurationSeconds = durationSeconds,
                         GenerateLyrics = true,
-                        GenerateAccompaniment = false,
+                        GenerateAccompaniment = true,
                         GeneratePitch = true,
                         ForceOverwriteAss = false
                     });

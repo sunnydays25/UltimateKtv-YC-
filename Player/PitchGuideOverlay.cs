@@ -140,47 +140,90 @@ namespace UltimateKtv
             double h = ActualHeight > 0 ? ActualHeight : Height;
             if (double.IsNaN(w) || double.IsNaN(h) || w < 20 || h < 20) return;
 
-            // 1. Translucent ribbon background
-            dc.DrawRoundedRectangle(BgBrush, null, new Rect(0, 0, w, h), 8, 8);
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+
+            // 1. MicNook-style translucent gradient panel with subtle border
+            var bgGrad = new LinearGradientBrush(
+                Color.FromArgb(165, 10, 14, 24),
+                Color.FromArgb(110, 14, 20, 34),
+                90.0);
+            var borderPen = new Pen(new SolidColorBrush(Color.FromArgb(65, 120, 200, 255)), 1.0);
+            dc.DrawRoundedRectangle(bgGrad, borderPen, new Rect(0, 0, w, h), 12, 12);
 
             double totalWindowMs = LookbackMs + LookaheadMs;
             double windowStartMs = _currentTimeMs - LookbackMs;
             double windowEndMs = _currentTimeMs + LookaheadMs;
-            double midiRange = Math.Max(12.0, _maxMidi - _minMidi);
+            double midiRange = Math.Max(14.0, _maxMidi - _minMidi);
 
-            // 2. Horizontal pitch guide gridlines
-            for (int i = 1; i <= 3; i++)
+            // 2. Horizontal pitch gridlines + C3/C4/C5 octave labels
+            int[] octaveMidis = { 48, 60, 72 }; // C3, C4, C5
+            string[] octaveNames = { "C3", "C4", "C5" };
+            for (int i = 0; i < octaveMidis.Length; i++)
             {
-                double gy = h * i / 4.0;
-                dc.DrawLine(GridPen, new Point(0, gy), new Point(w, gy));
+                if (octaveMidis[i] < _minMidi + 1 || octaveMidis[i] > _maxMidi - 1) continue;
+                double gy = MidiToY(octaveMidis[i], h, midiRange);
+                dc.DrawLine(GridPen, new Point(36, gy), new Point(w - 12, gy));
+                var labelFt = new FormattedText(
+                    octaveNames[i], CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    ScoreTypeface, 11.0, new SolidColorBrush(Color.FromArgb(150, 180, 200, 225)), dpi);
+                dc.DrawText(labelFt, new Point(8, gy - labelFt.Height * 0.5));
             }
 
-            // 3. Reference pitch blocks
-            double blockHeight = Math.Max(4.0, h / midiRange * 0.9);
-            for (int i = 0; i < _reference.Count; i++)
+            // 3. Merge adjacent reference frames into smooth MicNook-style capsule bars
+            double barHeight = Math.Clamp(h / midiRange * 1.15, 7.0, 13.0);
+            var capsuleFill = new SolidColorBrush(Color.FromArgb(135, 185, 225, 255));
+            var capsuleStroke = new Pen(new SolidColorBrush(Color.FromArgb(220, 120, 220, 255)), 1.2);
+
+            int idx = 0;
+            while (idx < _reference.Count && _reference[idx].TimestampMs < windowStartMs - 100) idx++;
+
+            while (idx < _reference.Count && _reference[idx].TimestampMs <= windowEndMs)
             {
-                var s = _reference[i];
-                if (s.TimestampMs < windowStartMs) continue;
-                if (s.TimestampMs > windowEndMs) break;
-                if (s.F0Hz <= 0.0) continue;
+                var startFrame = _reference[idx];
+                if (startFrame.F0Hz <= 0.0) { idx++; continue; }
 
-                double refMidi = YinPitchDetector.HzToMidi(s.F0Hz) + _keyShiftSemitones;
-                double x = (s.TimestampMs - windowStartMs) / totalWindowMs * w;
-                double y = MidiToY(refMidi, h, midiRange);
+                double baseMidi = YinPitchDetector.HzToMidi(startFrame.F0Hz) + _keyShiftSemitones;
+                double segStart = startFrame.TimestampMs;
+                double segEnd = segStart + 25.0;
+                double midiSum = baseMidi;
+                int count = 1;
+                idx++;
 
-                double nextT = (i + 1 < _reference.Count && _reference[i + 1].F0Hz > 0.0)
-                    ? Math.Min(_reference[i + 1].TimestampMs, s.TimestampMs + 45.0)
-                    : s.TimestampMs + 25.0;
-                double bw = Math.Max(2.5, (nextT - s.TimestampMs) / totalWindowMs * w);
+                while (idx < _reference.Count)
+                {
+                    var f = _reference[idx];
+                    if (f.F0Hz <= 0.0 || f.TimestampMs - segEnd > 70.0) break;
+                    double m = YinPitchDetector.HzToMidi(f.F0Hz) + _keyShiftSemitones;
+                    if (Math.Abs(m - (midiSum / count)) > 0.85) break;
+                    segEnd = f.TimestampMs + 25.0;
+                    midiSum += m;
+                    count++;
+                    idx++;
+                }
 
-                dc.DrawRoundedRectangle(RefBlockBrush, null, new Rect(x, y - blockHeight * 0.5, bw, blockHeight), 2, 2);
+                // Filter out tiny <60ms noise blips
+                if (segEnd - segStart < 60.0) continue;
+
+                double avgMidi = midiSum / count;
+                double x1 = Math.Clamp((segStart - windowStartMs) / totalWindowMs * w, 0, w);
+                double x2 = Math.Clamp((segEnd - windowStartMs) / totalWindowMs * w, 0, w);
+                double bw = x2 - x1;
+                if (bw < 4.0) continue;
+
+                double y = MidiToY(avgMidi, h, midiRange);
+                dc.DrawRoundedRectangle(capsuleFill, capsuleStroke,
+                    new Rect(x1, y - barHeight * 0.5, bw, barHeight), barHeight * 0.5, barHeight * 0.5);
             }
 
-            // 4. Playhead cursor line
+            // 4. Glowing vertical playhead cursor line
             double cursorX = LookbackMs / totalWindowMs * w;
-            dc.DrawRectangle(CursorBrush, null, new Rect(cursorX - 1.5, 0, 3.0, h));
+            var glowBrush = new LinearGradientBrush(
+                Color.FromArgb(0, 64, 210, 255),
+                Color.FromArgb(80, 64, 210, 255), 0.0);
+            dc.DrawRectangle(glowBrush, null, new Rect(cursorX - 10, 4, 10, h - 8));
+            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(230, 110, 230, 255)), null, new Rect(cursorX - 1.2, 4, 2.4, h - 8));
 
-            // 5. Live singer pitch trail
+            // 5. Live singer pitch glowing trail
             Point? prevPt = null;
             double prevT = 0;
             foreach (var pt in _singerTrail)
@@ -202,17 +245,11 @@ namespace UltimateKtv
             if (_score != null)
             {
                 string modeTag = _score.Mode == PitchScoringMode.Fun ? "歡唱" : "練歌";
-                string text = $"{modeTag}  {_score.CurrentScore:F0}";
+                string text = $"{modeTag}  {_score.CurrentScore:F0} 分";
                 var ft = new FormattedText(
-                    text,
-                    CultureInfo.CurrentUICulture,
-                    FlowDirection.LeftToRight,
-                    ScoreTypeface,
-                    16.0,
-                    Brushes.White,
-                    VisualTreeHelper.GetDpi(this).PixelsPerDip);
-
-                dc.DrawText(ft, new Point(Math.Max(8, w - ft.Width - 12), 6));
+                    text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                    ScoreTypeface, 18.0, Brushes.White, dpi);
+                dc.DrawText(ft, new Point(Math.Max(12, w - ft.Width - 18), 10));
             }
         }
 

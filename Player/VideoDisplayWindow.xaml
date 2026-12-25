@@ -7,15 +7,14 @@
         <!-- Marquee Container for overlay text -->
         <Grid x:Name="MarqueeContainer" Panel.ZIndex="100" />
 
-        <!-- Pitch Guide Ribbon Overlay (Phase 3) -->
+        <!-- Pitch Guide Ribbon Overlay (Phase 3 - Full-width MicNook style) -->
         <local:PitchGuideRibbonElement x:Name="PitchGuideRibbon"
                                        xmlns:local="clr-namespace:UltimateKtv"
                                        Panel.ZIndex="60"
-                                       Width="760"
-                                       Height="96"
-                                       HorizontalAlignment="Center"
+                                       HorizontalAlignment="Stretch"
                                        VerticalAlignment="Top"
-                                       Margin="0,24,0,0"
+                                       Height="170"
+                                       Margin="24,14,24,0"
                                        IsHitTestVisible="False"
                                        Visibility="Collapsed" />
 

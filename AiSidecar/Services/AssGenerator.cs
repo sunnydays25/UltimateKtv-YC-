@@ -24,9 +24,9 @@ public static class AssGenerator
 
         [V4+ Styles]
         Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-        Style: KtvTop,微軟正黑體,96,&H0000D7FF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,3,1,120,120,160,1
-        Style: KtvBottom,微軟正黑體,96,&H0000D7FF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,3,3,120,120,55,1
-        Style: KtvCountdown,微軟正黑體,54,&H0000D7FF,&H0000D7FF,&H00000000,&H80000000,-1,0,0,0,100,100,8,0,1,4,2,1,120,120,265,1
+        Style: KtvTop,微軟正黑體,92,&H0000D7FF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,3,1,120,120,200,1
+        Style: KtvBottom,微軟正黑體,92,&H0000D7FF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,3,3,120,120,95,1
+        Style: KtvCountdown,微軟正黑體,54,&H0000D7FF,&H0000D7FF,&H00000000,&H80000000,-1,0,0,0,100,100,8,0,1,4,2,1,120,120,305,1
 
         [Events]
         Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
