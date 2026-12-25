@@ -215,13 +215,25 @@ namespace UltimateKtv
                     new Rect(x1, y - barHeight * 0.5, bw, barHeight), barHeight * 0.5, barHeight * 0.5);
             }
 
-            // 4. Glowing vertical playhead cursor line
+            // 4. Glowing vertical playhead cursor line + MicNook-style target pitch highlight box
             double cursorX = LookbackMs / totalWindowMs * w;
             var glowBrush = new LinearGradientBrush(
                 Color.FromArgb(0, 64, 210, 255),
                 Color.FromArgb(80, 64, 210, 255), 0.0);
             dc.DrawRectangle(glowBrush, null, new Rect(cursorX - 10, 4, 10, h - 8));
             dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(230, 110, 230, 255)), null, new Rect(cursorX - 1.2, 4, 2.4, h - 8));
+
+            // Highlight target pitch zone at playhead so singer sees exactly where to aim
+            var targetFrame = FindReferenceAt(_currentTimeMs);
+            if (targetFrame != null && targetFrame.F0Hz > 0.0)
+            {
+                double targetMidi = YinPitchDetector.HzToMidi(targetFrame.F0Hz) + _keyShiftSemitones;
+                double ty = MidiToY(targetMidi, h, midiRange);
+                var aimFill = new SolidColorBrush(Color.FromArgb(95, 255, 215, 64));
+                var aimPen = new Pen(new SolidColorBrush(Color.FromArgb(240, 255, 230, 100)), 2.0);
+                dc.DrawRoundedRectangle(aimFill, aimPen,
+                    new Rect(cursorX - 14, ty - barHeight * 0.75, 28, barHeight * 1.5), 6, 6);
+            }
 
             // 5. Live singer pitch glowing trail
             Point? prevPt = null;
@@ -252,6 +264,17 @@ namespace UltimateKtv
                     ScoreTypeface, 18.0, Brushes.White, dpi);
                 dc.DrawText(ft, new Point(Math.Max(12, w - ft.Width - 18), 10));
             }
+        }
+
+        private PitchSample? FindReferenceAt(double timeMs)
+        {
+            for (int i = 0; i < _reference.Count; i++)
+            {
+                if (Math.Abs(_reference[i].TimestampMs - timeMs) <= 60.0)
+                    return _reference[i];
+                if (_reference[i].TimestampMs > timeMs + 60.0) break;
+            }
+            return null;
         }
 
         private double MidiToY(double midi, double height, double midiRange)
@@ -332,14 +355,15 @@ namespace UltimateKtv
                 if (now - _lastOverlayTickMs >= MinOverlayRefreshMs)
                 {
                     _lastOverlayTickMs = now;
-                    double parentW = (_ribbon.Parent as FrameworkElement)?.ActualWidth ?? 0;
-                    double w = parentW > 100
-                        ? Math.Max(300.0, parentW - _ribbon.Margin.Left - _ribbon.Margin.Right)
-                        : (_ribbon.ActualWidth > 0 ? _ribbon.ActualWidth : 1200.0);
-                    double h = _ribbon.ActualHeight > 0 ? _ribbon.ActualHeight : (_ribbon.Height > 0 ? _ribbon.Height : 155.0);
+                    var parent = _ribbon.Parent as FrameworkElement;
+                    double parentW = parent?.ActualWidth ?? 0;
+                    double w = parentW > 200 ? Math.Max(400.0, parentW - 48.0) : 1200.0;
+                    double h = _ribbon.Height > 0 ? _ribbon.Height : 155.0;
                     var detached = _ribbon.CreateDetachedSnapshot(w, h);
                     var prev = _activeItem;
-                    _activeItem = _tvOverlay.ShowDetached(detached, w, _ribbon, new Vector(0, 0));
+                    // 以 VideoContainer 為基準，固定下移 96 DIP 徹底避開最上方跑馬燈並滿版橫跨全螢幕寬
+                    var anchor = parent ?? (FrameworkElement)_ribbon;
+                    _activeItem = _tvOverlay.ShowDetached(detached, w, anchor, new Vector(24, 96));
                     if (prev != null) _tvOverlay.Remove(prev);
                 }
             }

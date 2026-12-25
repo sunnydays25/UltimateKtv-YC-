@@ -180,7 +180,20 @@ public static class SongLibrary
 		if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(videoId)) return false;
 		try
 		{
+			// 刪除紀錄前先取得本機影片檔名，連同衍生 AI 檔 (.ass/.pitch/.inst.m4a/.ai.json/.lrc) 一併清除
+			string? fileName = null;
+			try
+			{
+				var dt = Db.GetDataTable("SELECT FileName FROM YoutubeSongList WHERE Id = ? AND Url = ?", id, videoId);
+				if (dt.Rows.Count > 0) fileName = dt.Rows[0]["FileName"]?.ToString();
+			}
+			catch { }
+
 			int rows = Db.ExecuteNonQuery("DELETE FROM YoutubeSongList WHERE Id = ? AND Url = ?", id, videoId);
+			if (rows > 0 && !string.IsNullOrWhiteSpace(fileName))
+			{
+				DeleteYoutubeMediaAndDerivatives(fileName);
+			}
 			AppLogger.Log(rows > 0 ? $"Deleted Youtube History record: {id} ({videoId})" : $"Youtube History record {id} ({videoId}) no longer exists; nothing deleted");
 			return rows > 0;
 		}
@@ -188,6 +201,27 @@ public static class SongLibrary
 		{
 			AppLogger.Log($"Error deleting Youtube history: {ex.Message}");
 			return false;
+		}
+	}
+
+	private static void DeleteYoutubeMediaAndDerivatives(string filePath)
+	{
+		string fullPath = Path.IsPathRooted(filePath)
+			? filePath
+			: Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "YoutubeDownloads", filePath);
+
+		string[] exts = { "", ".ass", ".ssa", ".srt", ".lrc", ".pitch", ".inst.m4a", ".ai.json" };
+		foreach (string ext in exts)
+		{
+			string target = string.IsNullOrEmpty(ext) ? fullPath : Path.ChangeExtension(fullPath, ext);
+			try
+			{
+				if (File.Exists(target)) File.Delete(target);
+			}
+			catch (Exception ex)
+			{
+				AppLogger.Log($"Failed to delete derivative file '{target}': {ex.Message}");
+			}
 		}
 	}
 

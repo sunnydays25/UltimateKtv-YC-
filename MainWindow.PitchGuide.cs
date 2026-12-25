@@ -21,6 +21,45 @@ namespace UltimateKtv
         private double _lastPlaybackTimeMs;
         private bool _pitchGuideInitialized;
         private bool _pitchTrackLoaded;
+        private WaveInEvent? _standaloneMic;
+
+        private void StartStandaloneMicIfNeeded()
+        {
+            if (_standaloneMic != null) return;
+            if (WaveInEvent.DeviceCount <= 0) return;
+
+            try
+            {
+                var mic = new WaveInEvent
+                {
+                    WaveFormat = new WaveFormat(44100, 16, 1),
+                    BufferMilliseconds = 30
+                };
+                mic.DataAvailable += (_, e) =>
+                {
+                    if (!RecordingManager.Instance.IsRecording)
+                    {
+                        OnMicAudioCapturedForPitch(e.Buffer, e.BytesRecorded, mic.WaveFormat);
+                    }
+                };
+                mic.StartRecording();
+                _standaloneMic = mic;
+                AppLogger.Log("[PitchGuide] Standalone mic monitoring started (44.1kHz mono).");
+            }
+            catch (Exception ex)
+            {
+                AppLogger.LogError("[PitchGuide] Failed to start standalone mic monitoring", ex);
+            }
+        }
+
+        private void StopStandaloneMic()
+        {
+            var mic = _standaloneMic;
+            _standaloneMic = null;
+            if (mic == null) return;
+            try { mic.StopRecording(); } catch { }
+            try { mic.Dispose(); } catch { }
+        }
 
         private void InitializePitchGuide()
         {
@@ -89,6 +128,7 @@ namespace UltimateKtv
             _pitchTrackLoaded = true;
             _videoDisplayWindow.PitchGuideOverlay.LoadReference(_pitchScorer.ReferenceTrack);
             _videoDisplayWindow.PitchGuideOverlay.IsEnabled = true;
+            StartStandaloneMicIfNeeded();
             UpdatePitchGuide(Volatile.Read(ref _lastPlaybackTimeMs));
             AppLogger.Log($"[PitchGuide] Loaded {_pitchScorer.ReferenceTrack.Count} reference frames from '{pitchPath}'");
         }
