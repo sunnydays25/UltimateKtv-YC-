@@ -210,7 +210,7 @@ public static class SongLibrary
 			? filePath
 			: Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "YoutubeDownloads", filePath);
 
-		string[] exts = { "", ".ass", ".ssa", ".srt", ".lrc", ".pitch", ".inst.m4a", ".ai.json" };
+		string[] exts = { "", ".ass", ".ssa", ".srt", ".lrc", ".pitch", ".inst.m4a", ".ai.json", ".txt" };
 		foreach (string ext in exts)
 		{
 			string target = string.IsNullOrEmpty(ext) ? fullPath : Path.ChangeExtension(fullPath, ext);
@@ -222,6 +222,108 @@ public static class SongLibrary
 			{
 				AppLogger.Log($"Failed to delete derivative file '{target}': {ex.Message}");
 			}
+		}
+	}
+
+	/// <summary>重新命名 YouTube 點唱紀錄，並同步更名本機 .mp4 與所有衍生檔案。</summary>
+	public static bool RenameYoutubeHistory(string id, string videoId, string newName)
+		=> RenameYoutubeHistory(id, videoId, newName, out _);
+
+	/// <summary>重新命名 YouTube 點唱紀錄，並同步更名本機 .mp4 與所有衍生檔案；失敗時回滾已更名檔案。</summary>
+	public static bool RenameYoutubeHistory(string id, string videoId, string newName, out string errorMessage)
+	{
+		errorMessage = string.Empty;
+		if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(videoId))
+		{
+			errorMessage = "缺少歌曲 ID 或影片 ID";
+			return false;
+		}
+
+		string trimmedName = (newName ?? string.Empty).Trim();
+		if (string.IsNullOrEmpty(trimmedName))
+		{
+			errorMessage = "歌曲名稱不可為空白";
+			return false;
+		}
+
+		try
+		{
+			var dt = Db.GetDataTable("SELECT FileName FROM YoutubeSongList WHERE Id = ? AND Url = ?", id, videoId);
+			if (dt.Rows.Count == 0)
+			{
+				errorMessage = "找不到該筆 YouTube 點唱紀錄";
+				return false;
+			}
+
+			string oldFileName = dt.Rows[0]["FileName"]?.ToString() ?? string.Empty;
+			string ytDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "YoutubeDownloads");
+
+			char[] invalidChars = Path.GetInvalidFileNameChars();
+			string sanitized = new string(trimmedName.Select(c => invalidChars.Contains(c) ? '_' : c).ToArray()).Trim().TrimEnd('.');
+			if (string.IsNullOrEmpty(sanitized)) sanitized = videoId;
+			if (sanitized.Length > 120) sanitized = sanitized.Substring(0, 120).TrimEnd(' ', '.');
+
+			string newBaseFileName = $"{sanitized}_{videoId}.mp4";
+			string dbFileName = oldFileName;
+			var movedFiles = new List<(string oldPath, string newPath)>();
+
+			if (!string.IsNullOrWhiteSpace(oldFileName))
+			{
+				bool wasRooted = Path.IsPathRooted(oldFileName);
+				string oldFullPath = wasRooted ? oldFileName : Path.Combine(ytDir, oldFileName);
+				string targetDir = Path.GetDirectoryName(oldFullPath) ?? ytDir;
+				string newFullPath = Path.Combine(targetDir, newBaseFileName);
+				dbFileName = wasRooted ? newFullPath : newBaseFileName;
+
+				if (!string.Equals(oldFullPath, newFullPath, StringComparison.OrdinalIgnoreCase))
+				{
+					string[] exts = { "", ".ass", ".ssa", ".srt", ".lrc", ".pitch", ".inst.m4a", ".ai.json", ".txt" };
+					try
+					{
+						foreach (string ext in exts)
+						{
+							string src = string.IsNullOrEmpty(ext) ? oldFullPath : Path.ChangeExtension(oldFullPath, ext);
+							string dst = string.IsNullOrEmpty(ext) ? newFullPath : Path.ChangeExtension(newFullPath, ext);
+							if (File.Exists(src))
+							{
+								File.Move(src, dst, overwrite: true);
+								movedFiles.Add((src, dst));
+							}
+						}
+					}
+					catch (Exception moveEx)
+					{
+						// 回滾所有已更名的檔案
+						for (int i = movedFiles.Count - 1; i >= 0; i--)
+						{
+							try { File.Move(movedFiles[i].newPath, movedFiles[i].oldPath, overwrite: true); } catch { }
+						}
+						errorMessage = $"檔案更名失敗（可能正在播放中）：{moveEx.Message}";
+						AppLogger.Log($"RenameYoutubeHistory failed for {id} ({videoId}): {moveEx.Message}");
+						return false;
+					}
+				}
+			}
+
+			int rows = Db.ExecuteNonQuery("UPDATE YoutubeSongList SET Name = ?, FileName = ? WHERE Id = ? AND Url = ?", trimmedName, dbFileName, id, videoId);
+			if (rows <= 0)
+			{
+				for (int i = movedFiles.Count - 1; i >= 0; i--)
+				{
+					try { File.Move(movedFiles[i].newPath, movedFiles[i].oldPath, overwrite: true); } catch { }
+				}
+				errorMessage = "更新資料庫失敗";
+				return false;
+			}
+
+			AppLogger.Log($"Renamed Youtube History record: {id} ({videoId}) -> '{trimmedName}' ({dbFileName}), moved {movedFiles.Count} file(s)");
+			return true;
+		}
+		catch (Exception ex)
+		{
+			errorMessage = ex.Message;
+			AppLogger.Log($"Error renaming Youtube history: {ex.Message}");
+			return false;
 		}
 	}
 

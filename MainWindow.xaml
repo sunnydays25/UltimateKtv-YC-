@@ -1016,6 +1016,10 @@
                         Style="{StaticResource SongRowActionButtonStyle}" Click="SongFavoriteButton_Click">
                     <materialDesign:PackIcon Kind="HeartOutline" Width="32" Height="32"/>
                 </Button>
+                <Button Width="76" Margin="0,0,12,0" ToolTip="更名"
+                        Style="{StaticResource SongRowActionButtonStyle}" Click="YoutubeHistoryRenameButton_Click">
+                    <materialDesign:PackIcon Kind="PencilOutline" Width="32" Height="32"/>
+                </Button>
                 <Button Width="76" ToolTip="刪除"
                         Style="{StaticResource SongRowActionButtonStyle}" Click="YoutubeHistoryDeleteButton_Click">
                     <materialDesign:PackIcon Kind="DeleteOutline" Width="32" Height="32"/>

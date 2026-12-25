@@ -343,6 +343,7 @@ public class HttpServer : IDisposable
 		public string Id => Get("id");
 		public string VideoId => Get("videoId");
 		public string Lyrics => Get("lyrics");
+		public string NewName => Get("newName");
 	}
 
 	/// <summary>
@@ -382,6 +383,7 @@ public class HttpServer : IDisposable
 			["queryyoutubehistory"] = Poll(r => HttpServerHelper.QueryYoutubeHistory(r.Page, r.Rows)),
 			["submitlyrics"] = Query(r => HandleSubmitLyrics(r.VideoId, r.Lyrics)),
 			["deleteyoutubehistory"] = Query(r => HandleDeleteYoutubeHistory(r.Id, r.VideoId)),
+			["renameyoutubehistory"] = Query(r => HandleRenameYoutubeHistory(r.Id, r.VideoId, r.NewName)),
 			["checknewyoutube"] = new(true, _ => HttpServerHelper.CheckNewYoutubeAsync(Remote)),
 			["importnewyoutube"] = new(false, _ => HttpServerHelper.ImportNewYoutubeAsync(Remote)),
 			["queryyoutubequeue"] = Poll(_ => HttpServerHelper.QueryYoutubeQueue(Remote)),
@@ -548,6 +550,21 @@ public class HttpServer : IDisposable
 		{
 			success = deleted,
 			message = deleted ? "已刪除點播記錄" : "刪除失敗或記錄已不存在"
+		});
+	}
+
+	private static string HandleRenameYoutubeHistory(string id, string videoId, string newName)
+	{
+		if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(videoId) || string.IsNullOrWhiteSpace(newName))
+		{
+			return JsonConvert.SerializeObject(new { success = false, message = "缺少歌曲 ID、影片 ID 或新名稱" });
+		}
+
+		bool renamed = SongLibrary.RenameYoutubeHistory(id, videoId, newName, out string err);
+		return JsonConvert.SerializeObject(new
+		{
+			success = renamed,
+			message = renamed ? "已更新歌曲名稱" : (string.IsNullOrEmpty(err) ? "更名失敗" : err)
 		});
 	}
 

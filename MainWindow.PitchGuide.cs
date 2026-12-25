@@ -9,12 +9,17 @@ namespace UltimateKtv
 {
     public partial class MainWindow
     {
+        private const float LiveMicMinRms = 0.028f;
+        private const double LiveMicMinConfidence = 0.55;
+        private const int MinConsecutiveVoicedFrames = 5;
+
         private readonly PitchScorer _pitchScorer = new() { Mode = PitchScoringMode.Fun };
-        private readonly YinPitchDetector _yinDetector = new();
+        private readonly YinPitchDetector _yinDetector = new(minRms: LiveMicMinRms);
 
         private readonly object _micPitchLock = new();
         private readonly float[] _micRingBuffer = new float[YinPitchDetector.DefaultWindowSize];
         private int _micRingCount;
+        private int _consecutiveVoicedFrames;
         private double _latestMicF0Hz;
         private double _latestMicConfidence;
         private long _latestMicTickMs;
@@ -144,7 +149,7 @@ namespace UltimateKtv
             long now = Environment.TickCount64;
             lock (_micPitchLock)
             {
-                if (now - _latestMicTickMs <= 250)
+                if (now - _latestMicTickMs <= 250 && _latestMicConfidence >= LiveMicMinConfidence)
                 {
                     f0 = _latestMicF0Hz;
                     conf = _latestMicConfidence;
@@ -188,6 +193,7 @@ namespace UltimateKtv
             {
                 Array.Clear(_micRingBuffer, 0, _micRingBuffer.Length);
                 _micRingCount = 0;
+                _consecutiveVoicedFrames = 0;
                 _latestMicF0Hz = 0.0;
                 _latestMicConfidence = 0.0;
                 _latestMicTickMs = 0;
@@ -246,8 +252,26 @@ namespace UltimateKtv
                     {
                         double tsMs = Volatile.Read(ref _lastPlaybackTimeMs);
                         var frame = _yinDetector.DetectRealtimeFrame(_micRingBuffer, format.SampleRate, tsMs);
-                        f0 = frame.F0Hz;
-                        conf = frame.Confidence;
+                        if (frame.F0Hz > 0.0 && frame.Confidence >= LiveMicMinConfidence)
+                        {
+                            _consecutiveVoicedFrames++;
+                            if (_consecutiveVoicedFrames >= MinConsecutiveVoicedFrames)
+                            {
+                                f0 = frame.F0Hz;
+                                conf = frame.Confidence;
+                            }
+                            else
+                            {
+                                f0 = 0.0;
+                                conf = 0.0;
+                            }
+                        }
+                        else
+                        {
+                            _consecutiveVoicedFrames = 0;
+                            f0 = 0.0;
+                            conf = 0.0;
+                        }
                         ranDetector = true;
 
                         int hop = YinPitchDetector.DefaultHopSize;

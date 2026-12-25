@@ -358,6 +358,7 @@ namespace UltimateKtv
 
             // Set YouTube Download Dir：一律顯示完整路徑 (相對路徑以程式目錄為準)
             YoutubeDirText.Text = ResolveAppPath(settings.YoutubeDownloadDir ?? AppSettings.DefaultYoutubeDownloadDir);
+            YoutubePureBackgroundModeCheckBox.IsChecked = settings.YoutubePureBackgroundMode;
 
             // Set Random Play settings
             RandomPlayToggle.IsChecked = settings.RandomPlayEnabled;
@@ -630,6 +631,7 @@ namespace UltimateKtv
             string youtubeDirText = YoutubeDirText.Text.Trim();
             if (youtubeDirText.Length > 0)
                 settings.YoutubeDownloadDir = IsDefaultYoutubeDir(youtubeDirText) ? AppSettings.DefaultYoutubeDownloadDir : youtubeDirText;
+            settings.YoutubePureBackgroundMode = YoutubePureBackgroundModeCheckBox.IsChecked == true;
 
             // Save Random Play settings
             settings.RandomPlayEnabled = RandomPlayToggle.IsChecked == true;

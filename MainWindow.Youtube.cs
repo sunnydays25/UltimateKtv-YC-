@@ -296,8 +296,8 @@ namespace UltimateKtv
                 item.IsInYoutubeHistory = true;
         }
 
-        /// <summary>刪除 YouTube 點唱紀錄與本機快取影片/AI 檔案。</summary>
-        private void YoutubeHistoryDeleteButton_Click(object sender, RoutedEventArgs e)
+        /// <summary>刪除 YouTube 點唱紀錄與本機快取影片/AI 檔案（若正在播放會先切歌釋放檔案鎖，若在待播清單則一併移除）。</summary>
+        private async void YoutubeHistoryDeleteButton_Click(object sender, RoutedEventArgs e)
         {
             e.Handled = true;
             if ((sender as FrameworkElement)?.DataContext is not SongDisplayItem songItem || string.IsNullOrEmpty(songItem.SongId))
@@ -315,14 +315,173 @@ namespace UltimateKtv
                 return;
             }
 
-            AppLogger.Log($"User action: Delete YouTube history '{songItem.SongName}' (Id={songItem.SongId}, YoutubeId={songItem.YoutubeId})");
+            string targetVideoId = YoutubeVideoId.Resolve(songItem.YoutubeId, songItem.SongId, songItem.FilePath);
+            string targetFullPath = string.Empty;
+            if (!string.IsNullOrWhiteSpace(songItem.FilePath))
+            {
+                try
+                {
+                    targetFullPath = Path.IsPathRooted(songItem.FilePath)
+                        ? Path.GetFullPath(songItem.FilePath)
+                        : Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "YoutubeDownloads", songItem.FilePath));
+                }
+                catch { }
+            }
+
+            bool MatchesSong(string? songId, string? filePath)
+            {
+                if (!string.IsNullOrEmpty(targetVideoId) && !string.IsNullOrEmpty(songId) &&
+                    string.Equals(songId, targetVideoId, StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                if (!string.IsNullOrWhiteSpace(filePath))
+                {
+                    if (!string.IsNullOrEmpty(targetFullPath))
+                    {
+                        try
+                        {
+                            if (string.Equals(Path.GetFullPath(filePath), targetFullPath, StringComparison.OrdinalIgnoreCase))
+                                return true;
+                        }
+                        catch { }
+                    }
+                    if (!string.IsNullOrEmpty(targetVideoId) &&
+                        filePath.IndexOf($"_{targetVideoId}.", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
+                return false;
+            }
+
+            bool isCurrentlyPlaying =
+                (_playback?.Current != null && MatchesSong(_playback.Current.SongId, _playback.Current.FilePath)) ||
+                (!string.IsNullOrWhiteSpace(PlayingFilePath) && MatchesSong(null, PlayingFilePath));
+
+            // 先從待播清單移除所有符合的項目
+            if (_playback != null)
+            {
+                var queuedMatches = _playback.Snapshot.Where(q => MatchesSong(q.SongId, q.FilePath)).ToList();
+                foreach (var q in queuedMatches)
+                    RemoveSongFromList(q.Id, OrderSource.Touch);
+            }
+
+            AppLogger.Log($"User action: Delete YouTube history '{songItem.SongName}' (Id={songItem.SongId}, YoutubeId={songItem.YoutubeId}, isPlaying={isCurrentlyPlaying})");
+
+            if (isCurrentlyPlaying)
+            {
+                // 先切歌/停止播放以釋放 Windows 對 .mp4 的檔案鎖
+                SkipCurrentSong();
+                await Task.Delay(250);
+            }
+
             SongLibrary.DeleteYoutubeHistory(songItem.SongId, songItem.YoutubeId);
 
             if (_currentQuickMethod == QuickMethod.YoutubeHistory)
             {
                 UpdateSearchWords(true, resetPage: false);
             }
+            RefreshQueuedMarks();
             ClearSongGridsSelection();
+
+            if (isCurrentlyPlaying)
+            {
+                MessageBox.Show(
+                    $"已刪除「{songItem.SongName}」並切換至下一首。",
+                    "刪除完成",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+        }
+
+        /// <summary>重新命名 YouTube 點唱紀錄（同步更新資料庫與本機 .mp4 及所有衍生檔案）。</summary>
+        private void YoutubeHistoryRenameButton_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if ((sender as FrameworkElement)?.DataContext is not SongDisplayItem songItem || string.IsNullOrEmpty(songItem.SongId))
+                return;
+
+            string? newName = ShowSimpleInputDialog("重新命名歌曲", "請輸入新的歌曲名稱：", songItem.SongName);
+            if (string.IsNullOrWhiteSpace(newName) || string.Equals(newName.Trim(), songItem.SongName, StringComparison.Ordinal))
+            {
+                ClearSongGridsSelection();
+                return;
+            }
+
+            AppLogger.Log($"User action: Rename YouTube history '{songItem.SongName}' -> '{newName.Trim()}' (Id={songItem.SongId}, YoutubeId={songItem.YoutubeId})");
+            if (!SongLibrary.RenameYoutubeHistory(songItem.SongId, songItem.YoutubeId, newName.Trim(), out string err))
+            {
+                MessageBox.Show($"更名失敗：{err}", "更名失敗", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            else if (_currentQuickMethod == QuickMethod.YoutubeHistory)
+            {
+                UpdateSearchWords(true, resetPage: false);
+            }
+            ClearSongGridsSelection();
+        }
+
+        private string? ShowSimpleInputDialog(string title, string prompt, string defaultValue)
+        {
+            var dialog = new Window
+            {
+                Title = title,
+                Width = 460,
+                Height = 190,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Owner = this,
+                ResizeMode = ResizeMode.NoResize,
+                WindowStyle = WindowStyle.ToolWindow,
+                Background = System.Windows.Media.Brushes.White
+            };
+
+            var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(18) };
+            panel.Children.Add(new System.Windows.Controls.TextBlock
+            {
+                Text = prompt,
+                FontSize = 15,
+                Margin = new Thickness(0, 0, 0, 10)
+            });
+
+            var textBox = new System.Windows.Controls.TextBox
+            {
+                Text = defaultValue ?? string.Empty,
+                FontSize = 15,
+                Padding = new Thickness(6, 4, 6, 4),
+                Margin = new Thickness(0, 0, 0, 14)
+            };
+            textBox.SelectAll();
+            panel.Children.Add(textBox);
+
+            var btnPanel = new System.Windows.Controls.StackPanel
+            {
+                Orientation = System.Windows.Controls.Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+
+            var okBtn = new System.Windows.Controls.Button
+            {
+                Content = "確定",
+                Width = 84,
+                Height = 32,
+                IsDefault = true,
+                Margin = new Thickness(0, 0, 10, 0)
+            };
+            okBtn.Click += (_, _) => { dialog.DialogResult = true; dialog.Close(); };
+
+            var cancelBtn = new System.Windows.Controls.Button
+            {
+                Content = "取消",
+                Width = 84,
+                Height = 32,
+                IsCancel = true
+            };
+
+            btnPanel.Children.Add(okBtn);
+            btnPanel.Children.Add(cancelBtn);
+            panel.Children.Add(btnPanel);
+
+            dialog.Content = panel;
+            dialog.Loaded += (_, _) => { textBox.Focus(); textBox.SelectAll(); };
+
+            return dialog.ShowDialog() == true ? textBox.Text : null;
         }
 
         /// <summary>取消下載：停止目前這首並清空下載佇列。</summary>

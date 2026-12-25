@@ -2878,6 +2878,7 @@
                                 <span id="yt-status-${videoId}" class="yt-status"></span>
                                 <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
                                     <button type="button" onclick="event.stopPropagation(); openLyricsModal(this.dataset.vid, this.dataset.title)" data-vid="${escapeAttr(videoId)}" data-title="${escapeAttr(title)}" style="padding: 4px 8px; font-size: 12px; border: 1px solid #1976d2; background: #e3f2fd; color: #1565c0; border-radius: 6px; cursor: pointer; white-space: nowrap;">📝 補歌詞</button>
+                                    <button type="button" onclick="event.stopPropagation(); renameYoutubeHistoryItem(this.dataset.id, this.dataset.vid, this.dataset.title)" data-id="${escapeAttr(dbId)}" data-vid="${escapeAttr(videoId)}" data-title="${escapeAttr(title)}" style="padding: 4px 8px; font-size: 12px; border: 1px solid #f57c00; background: #fff3e0; color: #e65100; border-radius: 6px; cursor: pointer;" title="更名">✏️</button>
                                     <button type="button" onclick="event.stopPropagation(); deleteYoutubeHistoryItem(this.dataset.id, this.dataset.vid, this.dataset.title)" data-id="${escapeAttr(dbId)}" data-vid="${escapeAttr(videoId)}" data-title="${escapeAttr(title)}" style="padding: 4px 8px; font-size: 12px; border: 1px solid #d32f2f; background: #ffebee; color: #c62828; border-radius: 6px; cursor: pointer;" title="刪除">🗑</button>
                                 </div>
                             </div>
@@ -3001,6 +3002,26 @@
             } finally {
                 btn.disabled = false;
                 btn.textContent = '送出歌詞';
+            }
+        }
+
+        async function renameYoutubeHistoryItem(id, videoId, title) {
+            const newName = prompt('請輸入新的歌曲名稱：', title || '');
+            if (newName === null) return;
+            const trimmed = newName.trim();
+            if (!trimmed || trimmed === title) return;
+            try {
+                const response = await fetch(`?queryType=renameyoutubehistory&id=${encodeURIComponent(id)}&videoId=${encodeURIComponent(videoId)}&newName=${encodeURIComponent(trimmed)}`);
+                const data = await response.json();
+                if (data.success) {
+                    showToast(data.message || '已更新歌曲名稱', 'success');
+                    loadYoutubeHistory();
+                } else {
+                    showToast(data.message || '更名失敗', 'error');
+                }
+            } catch (error) {
+                console.error('Rename YouTube history failed:', error);
+                showToast(t('Web.NoResponse', '伺服器無回應，請稍後再試'), 'error');
             }
         }
 
