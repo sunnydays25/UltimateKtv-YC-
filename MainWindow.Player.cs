@@ -426,33 +426,35 @@ namespace UltimateKtv
                 // Display marquee on player display device
                 if (_videoDisplayWindow != null)
                 {
+                    _videoDisplayWindow.HideLoadingBanner();
                     ShowSongPlaybackMarquee(song);
 
-                        // Ensure player window is on top in single monitor mode when song starts
-                        if (IsSingleMonitorMode)
+                    // Ensure player window is on top in single monitor mode when song starts
+                    if (IsSingleMonitorMode)
+                    {
+                        if (HasVisibleOwnedWindow())
+                        {
+                            // 若使用者正開啟設定視窗或其他 Modal 對話框，絕不可強制隱藏 MainWindow 或將 VideoDisplayWindow 置頂，
+                            // 否則會導致 Modal 視窗被壓在播放畫面後方、整個畫面卡死且點擊出現 Windows 提示音（「噹噹噹」）。
+                            DebugLog("Single monitor mode: Modal/settings dialog is open; keeping dialog active instead of switching to VideoDisplayWindow.");
+                        }
+                        else
                         {
                             DebugLog("Single monitor mode: Song starting. Bringing VideoDisplayWindow to front.");
 
-                            // Close any owned windows (Settings, Quit dialog, etc.) to ensure they don't block the video
-                            var ownedWindows = this.OwnedWindows.Cast<Window>().ToList();
-                            foreach (var window in ownedWindows)
-                            {
-                                DebugLog($"Closing owned window: {window.Title}");
-                                window.Close();
-                            }
-                            
                             // Reset cursor idle timer to ensure it auto-hides after switching
                             ResetCursorIdleTimer();
 
                             this.Visibility = Visibility.Hidden;
                             this.WindowState = WindowState.Minimized;
 
-                        // Ensure VideoDisplayWindow is activated and brought to front
-                        _videoDisplayWindow.Show();
-                        _videoDisplayWindow.Activate();
-                        // Brief Topmost toggle to force window to front over other apps if necessary
-                        _videoDisplayWindow.Topmost = true;
-                        _videoDisplayWindow.Topmost = false;
+                            // Ensure VideoDisplayWindow is activated and brought to front
+                            _videoDisplayWindow.Show();
+                            _videoDisplayWindow.Activate();
+                            // Brief Topmost toggle to force window to front over other apps if necessary
+                            _videoDisplayWindow.Topmost = true;
+                            _videoDisplayWindow.Topmost = false;
+                        }
                     }
                 }
 

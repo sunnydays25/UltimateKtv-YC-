@@ -19,6 +19,9 @@ namespace UltimateKtv
         private static readonly ConcurrentDictionary<string, string> _youtubeStreamUrlCache = new();
         private YoutubeDownloadQueue? _youtubeQueue;
         private YoutubeDownloadJob? _youtubeShownJob;
+        private bool _isAiProcessingYoutube;
+        private int _lastTvLoadingPercent = -1;
+        private string _lastTvLoadingStatus = string.Empty;
 
         /// <summary>YouTube 下載佇列；第一次使用時建立 (一定在 UI 執行緒，事件也回到 UI 執行緒)。</summary>
         private YoutubeDownloadQueue YoutubeQueue => _youtubeQueue ??= CreateYoutubeQueue();
@@ -102,10 +105,16 @@ namespace UltimateKtv
             {
                 _youtubeShownJob = current;
                 YoutubeDownloadPercentage = 0;
+                _lastTvLoadingPercent = 0;
+                _lastTvLoadingStatus = string.Empty;
                 if (YoutubeDownloadText != null) YoutubeDownloadText.Visibility = Visibility.Visible;
                 // 下載狀態只顯示在 YouTube 頁上方；從其他頁點的 (例如我的最愛) 看不到，改用主控台跑馬燈提示
                 if (YoutubeStatusPanel?.Visibility != Visibility.Visible)
                     MarqueeAPI.ShowText(Loc.T("Youtube.DownloadStarted", current.Title), UltimateKtv.Enums.MarqueeDisplayDevice.ConsoleScreen);
+                if (string.IsNullOrEmpty(PlayingFilePath))
+                {
+                    _videoDisplayWindow?.ShowLoadingBanner("正在下載 YouTube 歌曲...", current.Title, 0);
+                }
                 DebugLog($"YouTube Download: Starting for {current.Title} ({current.VideoId})");
             }
             UpdateYoutubeDownloadQueueUI();
@@ -121,6 +130,16 @@ namespace UltimateKtv
                 int remaining = YoutubeQueue.WaitingCount;
                 YoutubeStatusText.Text = remaining > 0 ? " " + Loc.T("Youtube.StatusRemaining", e.Status, remaining) : $" {e.Status}";
                 YoutubeStatusText.Visibility = Visibility.Visible;
+            }
+            if (string.IsNullOrEmpty(PlayingFilePath))
+            {
+                int pct = (int)Math.Round(e.Percentage);
+                if (pct != _lastTvLoadingPercent || !string.Equals(status, _lastTvLoadingStatus, StringComparison.Ordinal))
+                {
+                    _lastTvLoadingPercent = pct;
+                    _lastTvLoadingStatus = status;
+                    _videoDisplayWindow?.ShowLoadingBanner($"正在下載 ({pct}%)", $"{e.Job.Title}\n{status}", e.Percentage);
+                }
             }
             HttpServer.BroadcastEvent("YoutubeProgress", new { videoId = e.Job.VideoId, percentage = e.Percentage, status });
         }
@@ -185,9 +204,10 @@ namespace UltimateKtv
                     YoutubeStatusText.Text = $" {aiProcessingStatus}";
                     YoutubeStatusText.Visibility = Visibility.Visible;
                 }
+                _isAiProcessingYoutube = true;
                 if (!isCurrentlyPlaying)
                 {
-                    _videoDisplayWindow?.ShowAiProcessingBanner(aiProcessingStatus);
+                    _videoDisplayWindow?.ShowLoadingBanner("AI 處理中...", $"{song.SongName}\n{aiProcessingStatus}", null);
                 }
 
                 try
@@ -201,7 +221,8 @@ namespace UltimateKtv
                 }
                 finally
                 {
-                    _videoDisplayWindow?.HideAiProcessingBanner();
+                    _isAiProcessingYoutube = false;
+                    _videoDisplayWindow?.HideLoadingBanner();
                     if (YoutubeStatusText != null)
                     {
                         YoutubeStatusText.Text = string.Empty;
@@ -227,6 +248,7 @@ namespace UltimateKtv
         private void YoutubeQueue_Failed(object? sender, YoutubeDownloadFailedEventArgs e)
         {
             DebugLog($"YouTube Download: Error: {e.Error.Message}");
+            if (!_isAiProcessingYoutube) _videoDisplayWindow?.HideLoadingBanner();
             HttpServer.BroadcastEvent("YoutubeError", new { videoId = e.Job.VideoId, message = e.Error.Message });
             TakeYoutubeOrderOrigin(e.Job.VideoId);
             if (e.Job.Tag is not SongDisplayItem song) return;
@@ -265,6 +287,7 @@ namespace UltimateKtv
         private void YoutubeQueue_Cancelled(object? sender, YoutubeDownloadJob job)
         {
             DebugLog("YouTube Download: Cancelled by user. Clearing queue.");
+            if (!_isAiProcessingYoutube) _videoDisplayWindow?.HideLoadingBanner();
             _youtubeOrderOrigins.Clear();
             HttpServer.BroadcastEvent("YoutubeError", new { videoId = job.VideoId, message = Loc.T("Youtube.UserCancelled") });
         }
@@ -496,8 +519,11 @@ namespace UltimateKtv
         {
             IsDownloadingYoutube = false;
             YoutubeDownloadPercentage = 0;
+            _lastTvLoadingPercent = -1;
+            _lastTvLoadingStatus = string.Empty;
             if (YoutubeDownloadText != null) YoutubeDownloadText.Visibility = Visibility.Collapsed;
             if (YoutubeStatusText != null) YoutubeStatusText.Visibility = Visibility.Collapsed;
+            if (!_isAiProcessingYoutube) _videoDisplayWindow?.HideLoadingBanner();
             UpdateYoutubeDownloadQueueUI();
         }
 

@@ -975,10 +975,24 @@ namespace UltimateKtv
             }));
         }
 
+        /// <summary>檢查目前是否有已顯示的子視窗或設定視窗 (例如 UserOptionsWindow Modal Dialog)。</summary>
+        private bool HasVisibleOwnedWindow()
+        {
+            if (_settingsWindow != null && _settingsWindow.IsVisible)
+                return true;
+            return this.OwnedWindows.Cast<Window>().Any(w => w.IsVisible);
+        }
+
         private void MediaPlayerContainer_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
             if (e.ClickCount == 2 && IsSingleMonitorMode && _videoDisplayWindow != null)
             {
+                if (HasVisibleOwnedWindow())
+                {
+                    DebugLog("Single monitor mode: Modal/owned window is visible; skipping switch to VideoDisplayWindow.");
+                    return;
+                }
+
                 DebugLog("Single monitor mode: Hiding MainWindow and activating VideoDisplayWindow.");
                 
                 // Reset cursor idle timer to ensure it auto-hides after switching

@@ -49,6 +49,63 @@
             </StackPanel>
         </Border>
         
+        <!-- YouTube Download / AI Processing Loading Banner -->
+        <Border x:Name="LoadingOverlayBanner"
+                Panel.ZIndex="120"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="#E6101626"
+                BorderBrush="#FF38BDF8"
+                BorderThickness="2"
+                CornerRadius="18"
+                Padding="40,26"
+                IsHitTestVisible="False"
+                Visibility="Collapsed">
+            <StackPanel HorizontalAlignment="Center" MaxWidth="760">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
+                    <Border Background="#3338BDF8"
+                            BorderBrush="#FF38BDF8"
+                            BorderThickness="1.5"
+                            CornerRadius="26"
+                            Width="52"
+                            Height="52"
+                            Margin="0,0,16,0"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="⏳"
+                                   FontSize="26"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock x:Name="LoadingOverlayTitleText"
+                               Text="正在下載與 AI 處理中..."
+                               Foreground="#FFFFFFFF"
+                               FontFamily="Microsoft JhengHei"
+                               FontSize="30"
+                               FontWeight="Bold"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock x:Name="LoadingOverlayStatusText"
+                           Text=""
+                           Foreground="#FFD0E6FF"
+                           FontFamily="Microsoft JhengHei"
+                           FontSize="21"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           HorizontalAlignment="Center"
+                           Margin="0,0,0,16" />
+                <ProgressBar x:Name="LoadingOverlayProgressBar"
+                             Width="460"
+                             Height="10"
+                             Minimum="0"
+                             Maximum="100"
+                             Value="0"
+                             Foreground="#FF38BDF8"
+                             Background="#33FFFFFF"
+                             BorderThickness="0"
+                             HorizontalAlignment="Center" />
+            </StackPanel>
+        </Border>
+
         <!-- LRC Display -->
         <TextBlock x:Name="LrcTextBlock" 
                    Panel.ZIndex="50"

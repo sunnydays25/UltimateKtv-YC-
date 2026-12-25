@@ -151,6 +151,7 @@ namespace UltimateKtv
         private TvOverlayItem? _overlayLyrics;
         private PitchGuideOverlay? _pitchGuideOverlay;
         private TvOverlayItem? _scoreSummaryOverlay;
+        private TvOverlayItem? _loadingOverlay;
         private System.Windows.Threading.DispatcherTimer? _scoreSummaryTimer;
 
         /// <summary>電視畫面的疊加層 (跑馬燈/歌詞)，座標以 VideoContainer 為準。</summary>
@@ -190,28 +191,56 @@ namespace UltimateKtv
             _scoreSummaryTimer.Start();
         }
 
-        /// <summary>在電視畫面中央顯示醒目的 AI 匯入處理中載入卡片，完成後呼叫 HideAiProcessingBanner 關閉。</summary>
-        public void ShowAiProcessingBanner(string statusMessage)
+        /// <summary>在電視畫面中央顯示醒目的下載 / AI 處理載入圖示卡片，完成後呼叫 HideLoadingBanner 關閉。</summary>
+        public void ShowLoadingBanner(string title, string statusMessage, double? progressPercent = null)
         {
-            if (ScoreSummaryBanner == null || ScoreSummaryValueText == null) return;
-            HideScoreSummary();
+            if (LoadingOverlayBanner == null || LoadingOverlayTitleText == null || LoadingOverlayStatusText == null) return;
 
-            if (ScoreSummaryTitleText != null) ScoreSummaryTitleText.Text = "⏳ AI 匯入處理中";
-            ScoreSummaryValueText.Text = statusMessage;
+            LoadingOverlayTitleText.Text = title;
+            LoadingOverlayStatusText.Text = statusMessage ?? string.Empty;
+
+            if (LoadingOverlayProgressBar != null)
+            {
+                if (progressPercent.HasValue)
+                {
+                    LoadingOverlayProgressBar.IsIndeterminate = false;
+                    LoadingOverlayProgressBar.Value = Math.Clamp(progressPercent.Value, 0, 100);
+                }
+                else
+                {
+                    LoadingOverlayProgressBar.IsIndeterminate = true;
+                }
+            }
+
+            LoadingOverlayBanner.Visibility = Visibility.Visible;
+            LoadingOverlayBanner.UpdateLayout();
 
             if (TvOverlay.IsComposited)
             {
-                ScoreSummaryBanner.Visibility = Visibility.Visible;
-                ScoreSummaryBanner.UpdateLayout();
-                _scoreSummaryOverlay = TvOverlay.ShowStatic(ScoreSummaryBanner, "pitch-score-summary");
-            }
-            else
-            {
-                ScoreSummaryBanner.Visibility = Visibility.Visible;
+                _loadingOverlay = TvOverlay.ShowStatic(LoadingOverlayBanner, "tv-loading-banner");
             }
         }
 
-        public void HideAiProcessingBanner() => HideScoreSummary();
+        public void HideLoadingBanner()
+        {
+            if (_loadingOverlay != null)
+            {
+                TvOverlay.Remove(_loadingOverlay);
+                _loadingOverlay = null;
+            }
+            if (LoadingOverlayBanner != null)
+            {
+                LoadingOverlayBanner.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        /// <summary>在電視畫面中央顯示醒目的 AI 匯入處理中載入卡片，完成後呼叫 HideAiProcessingBanner 關閉。</summary>
+        public void ShowAiProcessingBanner(string statusMessage)
+        {
+            ShowLoadingBanner("AI 匯入處理中...", statusMessage, null);
+        }
+
+        public void HideAiProcessingBanner() => HideLoadingBanner();
 
         public void HideScoreSummary()
         {
@@ -384,11 +413,19 @@ namespace UltimateKtv
 
         public void ClearMediaPlayer()
         {
-            // Only clear media player elements, keep overlay containers (Grids and TextBlocks)
+            // Only clear media player elements, keep all overlay containers and banners
             var elementsToRemove = VideoContainer.Children.Cast<UIElement>()
                 .Where(child => {
-                    if (child is Grid g && (g.Name == "MarqueeContainer" || g.Name == "VideoContainer")) return false;
-                    if (child is TextBlock t && t.Name == "LrcTextBlock") return false;
+                    if (child is FrameworkElement fe && (
+                        fe.Name == "MarqueeContainer" ||
+                        fe.Name == "VideoContainer" ||
+                        fe.Name == "LrcTextBlock" ||
+                        fe.Name == "PitchGuideRibbon" ||
+                        fe.Name == "ScoreSummaryBanner" ||
+                        fe.Name == "LoadingOverlayBanner"))
+                    {
+                        return false;
+                    }
                     return true;
                 })
                 .ToList();

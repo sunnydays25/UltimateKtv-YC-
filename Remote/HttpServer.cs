@@ -753,31 +753,90 @@ public class HttpServer : IDisposable
 	}
 
 	/// <summary>
-	/// Gets the local IP address
+	/// Gets the best LAN IPv4 address for external devices (phones on the same Wi-Fi/Ethernet).
+	/// Prefers active Ethernet/Wi-Fi adapters with an IPv4 default gateway and RFC1918 private IPs,
+	/// and deprioritizes CGNAT (100.64.0.0/10, e.g. Tailscale) and virtual/VPN adapters.
 	/// </summary>
 	public static string GetLocalIPAddress()
 	{
 		try
 		{
-			string localIP = "127.0.0.1";
+			string? bestIp = null;
+			int bestScore = int.MinValue;
+
 			foreach (var item in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
 			{
-				if (item.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up)
+				if (item.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up)
+					continue;
+				if (item.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback ||
+					item.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Tunnel)
+					continue;
+
+				var ipProps = item.GetIPProperties();
+				bool hasIpv4Gateway = ipProps.GatewayAddresses.Any(g =>
+					g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+					!g.Address.Equals(System.Net.IPAddress.Any));
+
+				bool isPhysicalLanType =
+					item.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Ethernet ||
+					item.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211 ||
+					item.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.GigabitEthernet;
+
+				string adapterInfo = $"{item.Name} {item.Description}".ToLowerInvariant();
+				bool isVirtualOrVpn =
+					adapterInfo.Contains("tailscale") ||
+					adapterInfo.Contains("zerotier") ||
+					adapterInfo.Contains("wireguard") ||
+					adapterInfo.Contains("wintun") ||
+					adapterInfo.Contains("vpn") ||
+					adapterInfo.Contains("vethernet") ||
+					adapterInfo.Contains("hyper-v") ||
+					adapterInfo.Contains("vmware") ||
+					adapterInfo.Contains("virtualbox") ||
+					adapterInfo.Contains("vbox") ||
+					adapterInfo.Contains("docker") ||
+					adapterInfo.Contains("wsl") ||
+					adapterInfo.Contains("hamachi") ||
+					adapterInfo.Contains("radmin") ||
+					adapterInfo.Contains("nordlynx") ||
+					adapterInfo.Contains("tap-") ||
+					adapterInfo.Contains("loopback");
+
+				foreach (var unicast in ipProps.UnicastAddresses)
 				{
-					foreach (var ip in item.GetIPProperties().UnicastAddresses)
+					if (unicast.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+						continue;
+
+					byte[] bytes = unicast.Address.GetAddressBytes();
+					// Skip loopback (127.0.0.0/8) and link-local (169.254.0.0/16)
+					if (bytes[0] == 127 || (bytes[0] == 169 && bytes[1] == 254))
+						continue;
+
+					int score = 0;
+					if (hasIpv4Gateway) score += 100;
+					if (isPhysicalLanType) score += 50;
+					if (isVirtualOrVpn) score -= 80;
+
+					bool isCgnat = bytes[0] == 100 && (bytes[1] & 0xC0) == 64; // 100.64.0.0/10 (Tailscale/CGNAT)
+					bool isVboxHostOnly = bytes[0] == 192 && bytes[1] == 168 && bytes[2] == 56;
+					bool isPrivateLan =
+						(bytes[0] == 192 && bytes[1] == 168 && !isVboxHostOnly) ||
+						(bytes[0] == 10) ||
+						(bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31);
+
+					if (isCgnat) score -= 80;
+					else if (isVboxHostOnly) score -= 40;
+					else if (isPrivateLan) score += 30;
+
+					if (score > bestScore)
 					{
-						if (ip.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
-							!ip.Address.ToString().StartsWith("169.") &&
-							!ip.Address.ToString().StartsWith("127.") &&
-							!ip.Address.ToString().StartsWith("192.168.56.") &&
-							!ip.Address.ToString().StartsWith("172.16."))
-						{
-							return ip.Address.ToString();
-						}
+						bestScore = score;
+						bestIp = unicast.Address.ToString();
 					}
 				}
 			}
-			return localIP;
+
+			return bestIp ?? "127.0.0.1";
 		}
 		catch
 		{

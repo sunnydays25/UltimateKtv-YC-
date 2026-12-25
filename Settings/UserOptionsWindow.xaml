@@ -358,15 +358,25 @@
 
                     <!-- Row 2.6: YouTube Pure Background Mode -->
                     <Grid Margin="0,2">
-                        <Border Background="{DynamicResource MaterialDesignCardBackground}"
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="5"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Background="{DynamicResource MaterialDesignCardBackground}"
                                 Padding="8" CornerRadius="{StaticResource RadiusXSmall}" Effect="{DynamicResource MaterialDesignShadowDepth1}">
                             <Grid Height="50">
-                                <CheckBox x:Name="YoutubePureBackgroundModeCheckBox"
-                                          Content="YouTube 歌曲使用純淨背景模式（隱藏原影片與干擾字幕）"
-                                          FontSize="{StaticResource OptionsItemLabelFontSize}"
-                                          FontWeight="SemiBold"
-                                          VerticalAlignment="Center"
-                                          Foreground="{DynamicResource MaterialDesignBody}"/>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="YouTube 純淨背景模式" FontSize="{StaticResource OptionsItemLabelFontSize}" FontWeight="SemiBold"
+                                          VerticalAlignment="Center" Foreground="{DynamicResource MaterialDesignBody}"
+                                          ToolTip="YouTube 歌曲使用純淨背景模式（隱藏原影片與干擾字幕）"/>
+                                <ToggleButton Name="YoutubePureBackgroundModeToggle" Grid.Column="1"
+                                             Style="{StaticResource ThemedSwitchToggleButton}"
+                                             VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
                     </Grid>
