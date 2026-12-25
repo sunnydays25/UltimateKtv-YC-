@@ -25,6 +25,17 @@ public sealed partial class LrclibClient : IDisposable
     [GeneratedRegex(@"\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]")]
     private static partial Regex LrcTimestampRegex();
 
+    [GeneratedRegex(@"[\[\(【（][^\]\)】）]*[\]\)】）]|[《》「」『』]")]
+    private static partial Regex TitleNoiseRegex();
+
+    public static string CleanSearchTitle(string rawTitle)
+    {
+        var cleaned = TitleNoiseRegex().Replace(rawTitle, " ");
+        cleaned = Regex.Replace(cleaned, @"\b(official|mv|hd|4k|lyrics?|動態歌詞|純享版|完整版|高音質|現場版)\b", " ", RegexOptions.IgnoreCase);
+        cleaned = Regex.Replace(cleaned, @"[-_|/]+", " ");
+        return Regex.Replace(cleaned, @"\s+", " ").Trim();
+    }
+
     public LrclibClient(HttpClient? httpClient = null)
     {
         _http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
@@ -36,7 +47,8 @@ public sealed partial class LrclibClient : IDisposable
 
     public async Task<LrclibResult?> SearchAsync(string title, string? artist, double? durationSeconds, CancellationToken ct)
     {
-        var query = string.IsNullOrWhiteSpace(artist) ? title : $"{artist} {title}";
+        var cleanTitle = CleanSearchTitle(title);
+        var query = string.IsNullOrWhiteSpace(artist) ? cleanTitle : $"{artist} {cleanTitle}";
         var url = $"https://lrclib.net/api/search?q={Uri.EscapeDataString(query)}";
 
         using var resp = await _http.GetAsync(url, ct);
