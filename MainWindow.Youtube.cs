@@ -168,7 +168,7 @@ namespace UltimateKtv
                 Infrastructure.AiSidecarClient.Instance.EnqueueSong(
                     e.Job.FilePath,
                     song.SongName,
-                    song.Singer,
+                    null,
                     lengthSeconds > 0 ? lengthSeconds : null);
 
                 if (!e.WasCached && _currentQuickMethod == QuickMethod.YoutubeHistory)
