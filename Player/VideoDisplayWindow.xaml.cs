@@ -283,11 +283,21 @@ namespace UltimateKtv
         }
 
         /// <summary>於電視畫面顯示合唱選角快捷列（預設 8 秒自動隱藏，預設全部伴唱）。</summary>
-        public void ShowDuetRoleSelector(DuetRoleSelection currentSelection = DuetRoleSelection.AllAccompaniment, int autoDismissMs = 8000)
+        public void ShowDuetRoleSelector(
+            DuetRoleSelection currentSelection = DuetRoleSelection.AllAccompaniment,
+            int autoDismissMs = 8000,
+            string? roleALabel = null,
+            string? roleBLabel = null)
         {
             if (DuetRoleBar == null) return;
 
             HideDuetRoleSelector();
+
+            string labelA = string.IsNullOrWhiteSpace(roleALabel) ? "男聲" : roleALabel.Trim();
+            string labelB = string.IsNullOrWhiteSpace(roleBLabel) ? "女聲" : roleBLabel.Trim();
+            if (DuetBtnMale != null) DuetBtnMale.Content = $"我唱{labelA}";
+            if (DuetBtnFemale != null) DuetBtnFemale.Content = $"我唱{labelB}";
+
             UpdateDuetRoleButtonStyles(currentSelection);
 
             DuetRoleBar.Visibility = Visibility.Visible;

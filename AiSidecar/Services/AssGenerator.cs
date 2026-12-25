@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using UltimateKtv.AiSidecar.Models;
 
 namespace UltimateKtv.AiSidecar.Services;
@@ -53,6 +54,19 @@ public static class AssGenerator
         "女：", "女:", "(女)", "（女）", "[女]", "【女】", "B：", "B:", "F:"
     };
 
+    private static readonly string[] AbRoleAPrefixes = { "A：", "A:" };
+    private static readonly string[] AbRoleBPrefixes = { "B：", "B:" };
+
+    private static readonly Regex NamedSpeakerRegex = new(
+        @"^([^:：\s]{1,12})[:：]\s*\S",
+        RegexOptions.Compiled);
+
+    private static readonly HashSet<string> CreditPrefixes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "作詞", "作曲", "編曲", "製作", "監製", "混音", "和聲",
+        "吉他", "貝斯", "鼓", "OP", "SP", "詞", "曲", "唱", "演唱"
+    };
+
     /// <summary>
     /// 偵測歌詞行開頭是否帶有合唱／對唱角色標記，回傳 "male"、"female"、"duet" 或 null（一般獨唱）。
     /// </summary>
@@ -80,15 +94,18 @@ public static class AssGenerator
     }
 
     /// <summary>
-    /// 從已對齊的歌詞行提取所有帶有對唱／合唱角色標記的時間軸區段。
+    /// 從已對齊的歌詞行偵測對唱／合唱角色（支援標準男／女／A／B 與任意雙人具名歌手，例如「黃明志：」「王雷：」），
+    /// 並回傳時間軸區段與雙角色顯示名稱。
     /// </summary>
-    public static List<DuetSegment> ExtractDuetSegments(IReadOnlyList<AlignedLyricLine> lines)
+    public static DuetInfo ExtractDuetInfo(IReadOnlyList<AlignedLyricLine> lines)
     {
+        var (roles, roleALabel, roleBLabel) = ResolveDuetRoles(lines);
         var segments = new List<DuetSegment>();
-        foreach (var line in lines)
+        for (int i = 0; i < lines.Count; i++)
         {
+            var line = lines[i];
             if (line.Words.Count == 0) continue;
-            string? role = DetectDuetRole(ConcatWords(line.Words));
+            string? role = roles[i];
             if (role != null)
             {
                 segments.Add(new DuetSegment
@@ -99,7 +116,130 @@ public static class AssGenerator
                 });
             }
         }
-        return segments;
+        return new DuetInfo(segments, roleALabel, roleBLabel);
+    }
+
+    /// <summary>
+    /// 從已對齊的歌詞行提取所有帶有對唱／合唱角色標記的時間軸區段。
+    /// </summary>
+    public static List<DuetSegment> ExtractDuetSegments(IReadOnlyList<AlignedLyricLine> lines)
+    {
+        return ExtractDuetInfo(lines).Segments;
+    }
+
+    private static (string?[] Roles, string? RoleALabel, string? RoleBLabel) ResolveDuetRoles(IReadOnlyList<AlignedLyricLine> lines)
+    {
+        int count = lines.Count;
+        var roles = new string?[count];
+        var lineTexts = new string[count];
+
+        bool hasStandardMale = false;
+        bool hasStandardFemale = false;
+        bool usesGenderMarkers = false;
+        bool usesAbMarkers = false;
+
+        for (int i = 0; i < count; i++)
+        {
+            if (lines[i].Words.Count == 0)
+            {
+                lineTexts[i] = string.Empty;
+                continue;
+            }
+
+            string text = ConcatWords(lines[i].Words);
+            lineTexts[i] = text;
+            string? role = DetectDuetRole(text);
+            roles[i] = role;
+
+            if (role == "male")
+            {
+                hasStandardMale = true;
+                string trimmed = text.TrimStart();
+                if (StartsWithAny(trimmed, AbRoleAPrefixes))
+                    usesAbMarkers = true;
+                else
+                    usesGenderMarkers = true;
+            }
+            else if (role == "female")
+            {
+                hasStandardFemale = true;
+                string trimmed = text.TrimStart();
+                if (StartsWithAny(trimmed, AbRoleBPrefixes))
+                    usesAbMarkers = true;
+                else
+                    usesGenderMarkers = true;
+            }
+        }
+
+        if (hasStandardMale || hasStandardFemale)
+        {
+            string labelA = (!usesGenderMarkers && usesAbMarkers) ? "歌手 A" : "男聲";
+            string labelB = (!usesGenderMarkers && usesAbMarkers) ? "歌手 B" : "女聲";
+            return (roles, labelA, labelB);
+        }
+
+        // Fallback: 掃描重複出現的具名歌手前綴（例如「黃明志：」「王雷：」），排除詞曲製作等 credit 行
+        var speakerCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var speakerOrder = new List<string>();
+        var lineSpeakers = new string?[count];
+
+        for (int i = 0; i < count; i++)
+        {
+            if (roles[i] == "duet" || string.IsNullOrWhiteSpace(lineTexts[i])) continue;
+
+            string trimmed = lineTexts[i].TrimStart();
+            var match = NamedSpeakerRegex.Match(trimmed);
+            if (!match.Success) continue;
+
+            string speaker = match.Groups[1].Value.Trim();
+            if (string.IsNullOrEmpty(speaker) || CreditPrefixes.Contains(speaker)) continue;
+
+            lineSpeakers[i] = speaker;
+            if (!speakerCounts.ContainsKey(speaker))
+            {
+                speakerOrder.Add(speaker);
+                speakerCounts[speaker] = 0;
+            }
+            speakerCounts[speaker]++;
+        }
+
+        var qualifiedSpeakers = new List<string>();
+        foreach (var speaker in speakerOrder)
+        {
+            if (speakerCounts[speaker] >= 2)
+            {
+                qualifiedSpeakers.Add(speaker);
+            }
+        }
+
+        if (qualifiedSpeakers.Count == 2)
+        {
+            string roleA = qualifiedSpeakers[0];
+            string roleB = qualifiedSpeakers[1];
+
+            for (int i = 0; i < count; i++)
+            {
+                if (roles[i] == "duet" || lineSpeakers[i] == null) continue;
+                if (string.Equals(lineSpeakers[i], roleA, StringComparison.OrdinalIgnoreCase))
+                    roles[i] = "male";
+                else if (string.Equals(lineSpeakers[i], roleB, StringComparison.OrdinalIgnoreCase))
+                    roles[i] = "female";
+            }
+
+            return (roles, roleA, roleB);
+        }
+
+        return (roles, null, null);
+    }
+
+    private static bool StartsWithAny(string text, string[] prefixes)
+    {
+        foreach (var prefix in prefixes)
+        {
+            if (text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     public static bool WriteAssIfAllowed(
@@ -127,6 +267,7 @@ public static class AssGenerator
         string statusTag = isVerified ? "LRCLIB+Whisper Aligned" : "Whisper Unverified";
         sb.AppendLine(string.Format(HeaderTemplate, EscapeHeader(title), statusTag));
 
+        var (resolvedRoles, _, _) = ResolveDuetRoles(lines);
         int prevLineEnd = 0;
         for (int i = 0; i < lines.Count; i++)
         {
@@ -135,7 +276,7 @@ public static class AssGenerator
 
             // 奇偶行交替顯示於上方 (KtvTop) 與下方 (KtvBottom)，若偵測到對唱／合唱角色前綴則套用對應多色樣式
             bool isTop = (i % 2 == 0);
-            string? role = DetectDuetRole(ConcatWords(line.Words));
+            string? role = resolvedRoles[i];
             string style = role switch
             {
                 "male" => isTop ? "KtvTopMale" : "KtvBottomMale",

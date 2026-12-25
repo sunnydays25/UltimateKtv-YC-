@@ -101,7 +101,7 @@ public sealed class AiPipelineWorker : IDisposable
                     {
                         string metaPath = Path.ChangeExtension(job.VideoPath, ".ai.json");
                         string pitchPath = Path.ChangeExtension(job.VideoPath, ".pitch");
-                        var duetSegments = AssGenerator.ExtractDuetSegments(aligned);
+                        var duetInfo = AssGenerator.ExtractDuetInfo(aligned);
                         var meta = new AiMetadata
                         {
                             ProcessedAtUtc = DateTime.UtcNow,
@@ -109,7 +109,9 @@ public sealed class AiPipelineWorker : IDisposable
                             LyricsVerified = false,
                             WhisperModel = whisperResult.ModelName,
                             PitchFile = File.Exists(pitchPath) ? Path.GetFileName(pitchPath) : null,
-                            DuetSegments = duetSegments.Count > 0 ? duetSegments : null
+                            DuetSegments = duetInfo.Segments.Count > 0 ? duetInfo.Segments : null,
+                            DuetRoleALabel = duetInfo.Segments.Count > 0 ? duetInfo.RoleALabel : null,
+                            DuetRoleBLabel = duetInfo.Segments.Count > 0 ? duetInfo.RoleBLabel : null
                         };
                         await File.WriteAllTextAsync(metaPath, JsonConvert.SerializeObject(meta, Formatting.Indented), ct);
                         reportJsonEvent(JsonConvert.SerializeObject(new
@@ -178,10 +180,12 @@ public sealed class AiPipelineWorker : IDisposable
                     {
                         meta.LyricsSource = "lrclib_aligned";
                         meta.LyricsVerified = true;
-                        var duetSegments = AssGenerator.ExtractDuetSegments(aligned);
-                        if (duetSegments.Count > 0)
+                        var duetInfo = AssGenerator.ExtractDuetInfo(aligned);
+                        if (duetInfo.Segments.Count > 0)
                         {
-                            meta.DuetSegments = duetSegments;
+                            meta.DuetSegments = duetInfo.Segments;
+                            meta.DuetRoleALabel = duetInfo.RoleALabel;
+                            meta.DuetRoleBLabel = duetInfo.RoleBLabel;
                         }
                         emittedAnyCompleted = true;
                         reportJsonEvent(JsonConvert.SerializeObject(new

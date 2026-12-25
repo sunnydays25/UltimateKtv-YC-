@@ -25,6 +25,8 @@ namespace UltimateKtv
 
         private readonly List<DuetSegmentInfo> _duetSegments = new();
         private DuetRoleSelection _duetRole = DuetRoleSelection.AllAccompaniment;
+        private string _duetRoleALabel = "男聲";
+        private string _duetRoleBLabel = "女聲";
         private bool? _lastDuetAppliedVocal;
         private bool _duetInitialized;
 
@@ -56,8 +58,8 @@ namespace UltimateKtv
 
             string label = role switch
             {
-                DuetRoleSelection.SingMale => "我唱男聲（女聲自動切原唱）",
-                DuetRoleSelection.SingFemale => "我唱女聲（男聲自動切原唱）",
+                DuetRoleSelection.SingMale => $"我唱{_duetRoleALabel}（{_duetRoleBLabel}自動切原唱）",
+                DuetRoleSelection.SingFemale => $"我唱{_duetRoleBLabel}（{_duetRoleALabel}自動切原唱）",
                 _ => "全部伴唱"
             };
             AppLogger.Log($"[Duet] Role selected: {label}");
@@ -79,6 +81,8 @@ namespace UltimateKtv
         {
             _duetSegments.Clear();
             _duetRole = DuetRoleSelection.AllAccompaniment;
+            _duetRoleALabel = "男聲";
+            _duetRoleBLabel = "女聲";
             _lastDuetAppliedVocal = null;
 
             EnsureDuetEventHooked();
@@ -101,7 +105,7 @@ namespace UltimateKtv
             string? metaPath = ResolveAiMetadataPath(filePath);
             if (metaPath == null) return;
 
-            var loaded = ReadDuetSegmentsFromAiJson(metaPath);
+            var (loaded, roleALabel, roleBLabel) = ReadDuetDataFromAiJson(metaPath);
             if (loaded.Count == 0) return;
 
             bool hasMale = loaded.Any(s => string.Equals(s.Role, "male", StringComparison.OrdinalIgnoreCase));
@@ -111,10 +115,12 @@ namespace UltimateKtv
             _duetSegments.Clear();
             _duetSegments.AddRange(loaded);
             _duetRole = DuetRoleSelection.AllAccompaniment;
+            _duetRoleALabel = roleALabel;
+            _duetRoleBLabel = roleBLabel;
             _lastDuetAppliedVocal = null;
 
-            AppLogger.Log($"[Duet] Loaded {_duetSegments.Count} duet segments from '{metaPath}'");
-            _videoDisplayWindow?.ShowDuetRoleSelector(DuetRoleSelection.AllAccompaniment, autoDismissMs: 8000);
+            AppLogger.Log($"[Duet] Loaded {_duetSegments.Count} duet segments ({_duetRoleALabel}/{_duetRoleBLabel}) from '{metaPath}'");
+            _videoDisplayWindow?.ShowDuetRoleSelector(DuetRoleSelection.AllAccompaniment, autoDismissMs: 8000, roleALabel: _duetRoleALabel, roleBLabel: _duetRoleBLabel);
         }
 
         private void UpdateDuetAutoSwitch(double currentPositionMs)
@@ -176,6 +182,8 @@ namespace UltimateKtv
         {
             _duetSegments.Clear();
             _duetRole = DuetRoleSelection.AllAccompaniment;
+            _duetRoleALabel = "男聲";
+            _duetRoleBLabel = "女聲";
             _lastDuetAppliedVocal = null;
             _videoDisplayWindow?.HideDuetRoleSelector();
         }
@@ -191,17 +199,26 @@ namespace UltimateKtv
             return null;
         }
 
-        private static List<DuetSegmentInfo> ReadDuetSegmentsFromAiJson(string metaPath)
+        private static (List<DuetSegmentInfo> Segments, string RoleALabel, string RoleBLabel) ReadDuetDataFromAiJson(string metaPath)
         {
             var result = new List<DuetSegmentInfo>();
+            string roleALabel = "男聲";
+            string roleBLabel = "女聲";
             try
             {
                 string json = File.ReadAllText(metaPath);
-                if (string.IsNullOrWhiteSpace(json)) return result;
+                if (string.IsNullOrWhiteSpace(json)) return (result, roleALabel, roleBLabel);
 
                 var root = JObject.Parse(json);
+
+                string? rawA = root.GetValue("DuetRoleALabel", StringComparison.OrdinalIgnoreCase)?.Value<string>();
+                if (!string.IsNullOrWhiteSpace(rawA)) roleALabel = rawA.Trim();
+
+                string? rawB = root.GetValue("DuetRoleBLabel", StringComparison.OrdinalIgnoreCase)?.Value<string>();
+                if (!string.IsNullOrWhiteSpace(rawB)) roleBLabel = rawB.Trim();
+
                 var token = root.GetValue("DuetSegments", StringComparison.OrdinalIgnoreCase);
-                if (token is not JArray arr) return result;
+                if (token is not JArray arr) return (result, roleALabel, roleBLabel);
 
                 foreach (var item in arr)
                 {
@@ -226,7 +243,7 @@ namespace UltimateKtv
             {
                 AppLogger.LogError($"[Duet] Failed to read DuetSegments from '{metaPath}'", ex);
             }
-            return result;
+            return (result, roleALabel, roleBLabel);
         }
     }
 }

@@ -206,4 +206,36 @@ public sealed class LyricsTests
         Assert.Equal(aligned[2].StartMs, segments[2].StartMs);
         Assert.Equal(aligned[2].EndMs, segments[2].EndMs);
     }
+
+    [Fact]
+    public void AssGenerator_NamedSameGenderDuet_DetectsRolesLabelsAndStyles()
+    {
+        var lrcLines = new List<LrcLineEntry>
+        {
+            new(500, "作詞：黃明志"),
+            new(1000, "黃明志：站在二十樓的窗台吹著風"),
+            new(5000, "王雷：人生起起落落就像一場夢"),
+            new(9000, "黃明志：別怕跌倒我們再爬起來"),
+            new(13000, "王雷：兄弟相挺永遠都不分開"),
+            new(17000, "合：二十樓的風景我們一起看")
+        };
+
+        var aligned = LyricsAligner.AlignSyncedLrcWithWhisper(lrcLines, Array.Empty<WordTimestamp>(), 22000);
+        var duetInfo = AssGenerator.ExtractDuetInfo(aligned);
+
+        Assert.Equal("黃明志", duetInfo.RoleALabel);
+        Assert.Equal("王雷", duetInfo.RoleBLabel);
+        Assert.Equal(5, duetInfo.Segments.Count);
+        Assert.Equal("male", duetInfo.Segments[0].Role);
+        Assert.Equal("female", duetInfo.Segments[1].Role);
+        Assert.Equal("male", duetInfo.Segments[2].Role);
+        Assert.Equal("female", duetInfo.Segments[3].Role);
+        Assert.Equal("duet", duetInfo.Segments[4].Role);
+
+        var ass = AssGenerator.BuildAssContent("二十樓", aligned, isVerified: true);
+        Assert.Contains(",KtvTop,,0,0,0,,", ass);       // line 0: 作詞：黃明志 (credit excluded)
+        Assert.Contains(",KtvBottomMale,,0,0,0,,", ass); // line 1: 黃明志
+        Assert.Contains(",KtvTopFemale,,0,0,0,,", ass);  // line 2: 王雷
+        Assert.Contains(",KtvBottomDuet,,0,0,0,,", ass); // line 5: 合
+    }
 }
