@@ -412,6 +412,22 @@ namespace UltimateKtv
 
         public bool HasEmbeddedSubtitle => _hasEmbeddedSubtitle;
 
+        /// <summary>
+        /// 播放中即時載入並選取外部字幕檔 (例如 AI Sidecar 背景產出的 .ass 歌詞)，不中斷播放。
+        /// </summary>
+        public bool LoadExternalSubtitle(string assPath)
+        {
+            if (_closing || !_fileLoaded || string.IsNullOrWhiteSpace(assPath) || !System.IO.File.Exists(assPath))
+                return false;
+
+            int err = Command("sub-add", assPath, "select");
+            if (err < 0) return false;
+
+            SubtitleFile = assPath;
+            AppLogger.Log($"[mpv] hot-loaded external subtitle: {assPath}");
+            return true;
+        }
+
         public void ApplySettings(AppSettings settings)
         {
             // HWAccelMode: 0=自動, 1=NVIDIA, 2=Intel, 3=DXVA2(copy-back), 4=DXVA2(native), 5=D3D11

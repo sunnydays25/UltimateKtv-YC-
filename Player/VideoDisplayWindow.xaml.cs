@@ -149,9 +149,63 @@ namespace UltimateKtv
         }
 
         private TvOverlayItem? _overlayLyrics;
+        private PitchGuideOverlay? _pitchGuideOverlay;
+        private TvOverlayItem? _scoreSummaryOverlay;
+        private System.Windows.Threading.DispatcherTimer? _scoreSummaryTimer;
 
         /// <summary>電視畫面的疊加層 (跑馬燈/歌詞)，座標以 VideoContainer 為準。</summary>
         public ITvOverlay TvOverlay => _tvOverlay ??= MediaHostManager.Instance.Player.CreateTvOverlay(VideoContainer);
+
+        /// <summary>Phase 3 捲動式音準導引帶疊加控制器。</summary>
+        public PitchGuideOverlay PitchGuideOverlay => _pitchGuideOverlay ??= new PitchGuideOverlay(TvOverlay, PitchGuideRibbon);
+
+        /// <summary>歌曲結束時於電視畫面顯示總分卡片（預設 5 秒自動隱藏）。</summary>
+        public void ShowScoreSummary(double totalScore, UltimateKtv.Playback.PitchScoringMode mode, int durationMs = 5000)
+        {
+            if (ScoreSummaryBanner == null || ScoreSummaryValueText == null) return;
+
+            HideScoreSummary();
+
+            string modeLabel = mode == UltimateKtv.Playback.PitchScoringMode.Fun ? "歡唱模式" : "練歌模式";
+            ScoreSummaryValueText.Text = $"{Math.Round(totalScore):F0} 分 ({modeLabel})";
+
+            if (TvOverlay.IsComposited)
+            {
+                ScoreSummaryBanner.Visibility = Visibility.Hidden;
+                ScoreSummaryBanner.UpdateLayout();
+                _scoreSummaryOverlay = TvOverlay.ShowStatic(ScoreSummaryBanner, "pitch-score-summary");
+            }
+            else
+            {
+                ScoreSummaryBanner.Visibility = Visibility.Visible;
+            }
+
+            _scoreSummaryTimer ??= new System.Windows.Threading.DispatcherTimer();
+            _scoreSummaryTimer.Stop();
+            _scoreSummaryTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1000, durationMs));
+            _scoreSummaryTimer.Tick -= ScoreSummaryTimer_Tick;
+            _scoreSummaryTimer.Tick += ScoreSummaryTimer_Tick;
+            _scoreSummaryTimer.Start();
+        }
+
+        public void HideScoreSummary()
+        {
+            _scoreSummaryTimer?.Stop();
+            if (_scoreSummaryOverlay != null)
+            {
+                TvOverlay.Remove(_scoreSummaryOverlay);
+                _scoreSummaryOverlay = null;
+            }
+            if (ScoreSummaryBanner != null)
+            {
+                ScoreSummaryBanner.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void ScoreSummaryTimer_Tick(object? sender, EventArgs e)
+        {
+            HideScoreSummary();
+        }
 
         /// <summary>
         /// libmpv：歌詞在原生影片視窗底下看不到，改把 LrcTextBlock (含陰影) 交給電視疊加層合成。

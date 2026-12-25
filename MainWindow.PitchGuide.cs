@@ -1,0 +1,215 @@
+using System;
+using System.IO;
+using System.Threading;
+using NAudio.Wave;
+using UltimateKtv.Infrastructure;
+using UltimateKtv.Playback;
+
+namespace UltimateKtv
+{
+    public partial class MainWindow
+    {
+        private readonly PitchScorer _pitchScorer = new() { Mode = PitchScoringMode.Fun };
+        private readonly YinPitchDetector _yinDetector = new();
+
+        private readonly object _micPitchLock = new();
+        private readonly float[] _micRingBuffer = new float[YinPitchDetector.DefaultWindowSize];
+        private int _micRingCount;
+        private double _latestMicF0Hz;
+        private double _latestMicConfidence;
+        private long _latestMicTickMs;
+        private double _lastPlaybackTimeMs;
+        private bool _pitchGuideInitialized;
+        private bool _pitchTrackLoaded;
+
+        private void InitializePitchGuide()
+        {
+            if (_pitchGuideInitialized) return;
+            _pitchGuideInitialized = true;
+
+            RecordingManager.Instance.MicAudioCaptured += OnMicAudioCapturedForPitch;
+            AiSidecarClient.Instance.PitchCompleted += OnAiSidecarPitchCompleted;
+        }
+
+        private void StartPitchGuideForSong(string? filePath)
+        {
+            _pitchTrackLoaded = false;
+            _yinDetector.Reset();
+            _pitchScorer.ResetScore();
+            ResetMicPitchBuffer();
+
+            _videoDisplayWindow?.HideScoreSummary();
+            _videoDisplayWindow?.PitchGuideOverlay.Clear();
+            if (_videoDisplayWindow != null)
+            {
+                _videoDisplayWindow.PitchGuideOverlay.IsEnabled = false;
+            }
+
+            if (string.IsNullOrWhiteSpace(filePath)) return;
+
+            string pitchPath = Path.ChangeExtension(filePath, ".pitch");
+            if (File.Exists(pitchPath))
+            {
+                TryLoadPitchTrackIntoOverlay(pitchPath);
+            }
+        }
+
+        private void OnAiSidecarPitchCompleted(string videoPath, string? pitchPath)
+        {
+            if (string.IsNullOrWhiteSpace(pitchPath) || !File.Exists(pitchPath)) return;
+
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!string.Equals(PlayingFilePath, videoPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                TryLoadPitchTrackIntoOverlay(pitchPath);
+            });
+        }
+
+        private void TryLoadPitchTrackIntoOverlay(string pitchPath)
+        {
+            if (_videoDisplayWindow == null) return;
+            if (!_pitchScorer.LoadReferenceFromFile(pitchPath)) return;
+
+            _pitchTrackLoaded = true;
+            _videoDisplayWindow.PitchGuideOverlay.LoadReference(_pitchScorer.ReferenceTrack);
+            _videoDisplayWindow.PitchGuideOverlay.IsEnabled = true;
+            AppLogger.Log($"[PitchGuide] Loaded {_pitchScorer.ReferenceTrack.Count} reference frames from '{pitchPath}'");
+        }
+
+        private void UpdatePitchGuide(double currentPositionMs)
+        {
+            Volatile.Write(ref _lastPlaybackTimeMs, currentPositionMs);
+
+            if (!_pitchTrackLoaded || _videoDisplayWindow == null) return;
+
+            double f0 = 0.0;
+            double conf = 0.0;
+            long now = Environment.TickCount64;
+            lock (_micPitchLock)
+            {
+                if (now - _latestMicTickMs <= 250)
+                {
+                    f0 = _latestMicF0Hz;
+                    conf = _latestMicConfidence;
+                }
+            }
+
+            var snapshot = _pitchScorer.EvaluateFrame(currentPositionMs, f0, conf);
+            _videoDisplayWindow.PitchGuideOverlay.Update(
+                currentPositionMs,
+                f0,
+                snapshot,
+                _pitchScorer.KeyShiftSemitones);
+        }
+
+        private void StopPitchGuideForSong(bool songFinishedNaturally)
+        {
+            bool shouldShowScore = songFinishedNaturally && _pitchTrackLoaded && _pitchScorer.TotalScoredFrames > 0;
+            double finalScore = shouldShowScore ? _pitchScorer.GetCurrentScore() : 0.0;
+            var mode = _pitchScorer.Mode;
+
+            _pitchTrackLoaded = false;
+            _yinDetector.Reset();
+            ResetMicPitchBuffer();
+
+            if (_videoDisplayWindow != null)
+            {
+                _videoDisplayWindow.PitchGuideOverlay.IsEnabled = false;
+                _videoDisplayWindow.PitchGuideOverlay.Clear();
+
+                if (shouldShowScore)
+                {
+                    _videoDisplayWindow.ShowScoreSummary(finalScore, mode, durationMs: 5000);
+                    AppLogger.Log($"[PitchGuide] Song finished score: {Math.Round(finalScore):F0} ({mode}), frames={_pitchScorer.TotalScoredFrames}");
+                }
+            }
+        }
+
+        private void ResetMicPitchBuffer()
+        {
+            lock (_micPitchLock)
+            {
+                Array.Clear(_micRingBuffer, 0, _micRingBuffer.Length);
+                _micRingCount = 0;
+                _latestMicF0Hz = 0.0;
+                _latestMicConfidence = 0.0;
+                _latestMicTickMs = 0;
+            }
+        }
+
+        private void OnMicAudioCapturedForPitch(byte[] buffer, int bytesRecorded, WaveFormat format)
+        {
+            if (!_pitchTrackLoaded || bytesRecorded <= 0 || format == null) return;
+
+            int channels = Math.Max(1, format.Channels);
+            int bytesPerSample = format.BitsPerSample / 8;
+            if (bytesPerSample != 2 && bytesPerSample != 4) return;
+
+            int frameBytes = bytesPerSample * channels;
+            int sampleFrames = bytesRecorded / frameBytes;
+            if (sampleFrames <= 0) return;
+
+            double f0 = 0.0;
+            double conf = 0.0;
+            bool ranDetector = false;
+
+            lock (_micPitchLock)
+            {
+                for (int i = 0; i < sampleFrames; i++)
+                {
+                    int offset = i * frameBytes;
+                    float sample;
+                    if (format.Encoding == WaveFormatEncoding.IeeeFloat && bytesPerSample == 4)
+                    {
+                        sample = BitConverter.ToSingle(buffer, offset);
+                    }
+                    else if (bytesPerSample == 2)
+                    {
+                        sample = BitConverter.ToInt16(buffer, offset) / 32768f;
+                    }
+                    else
+                    {
+                        sample = 0f;
+                    }
+
+                    if (_micRingCount < _micRingBuffer.Length)
+                    {
+                        _micRingBuffer[_micRingCount++] = sample;
+                    }
+                    else
+                    {
+                        // Shift left by hop size when full, then run YIN
+                        int hop = YinPitchDetector.DefaultHopSize;
+                        Array.Copy(_micRingBuffer, hop, _micRingBuffer, 0, _micRingBuffer.Length - hop);
+                        _micRingCount = _micRingBuffer.Length - hop;
+                        _micRingBuffer[_micRingCount++] = sample;
+                    }
+
+                    if (_micRingCount == _micRingBuffer.Length)
+                    {
+                        double tsMs = Volatile.Read(ref _lastPlaybackTimeMs);
+                        var frame = _yinDetector.DetectRealtimeFrame(_micRingBuffer, format.SampleRate, tsMs);
+                        f0 = frame.F0Hz;
+                        conf = frame.Confidence;
+                        ranDetector = true;
+
+                        int hop = YinPitchDetector.DefaultHopSize;
+                        Array.Copy(_micRingBuffer, hop, _micRingBuffer, 0, _micRingBuffer.Length - hop);
+                        _micRingCount = _micRingBuffer.Length - hop;
+                    }
+                }
+
+                if (ranDetector)
+                {
+                    _latestMicF0Hz = f0;
+                    _latestMicConfidence = conf;
+                    _latestMicTickMs = Environment.TickCount64;
+                }
+            }
+        }
+    }
+}

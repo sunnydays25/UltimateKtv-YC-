@@ -18,7 +18,11 @@ namespace UltimateKtv.Infrastructure
         /// <summary>當歌曲 AI 處理完成時觸發 (videoPath, assPath?)，供主程式於下次播放或即時重載字幕。</summary>
         public event Action<string, string?>? SongCompleted;
 
+        /// <summary>當歌曲參考音高 (.pitch) 處理完成時觸發 (videoPath, pitchPath)，供主程式即時載入音準導引帶。</summary>
+        public event Action<string, string?>? PitchCompleted;
+
         private readonly object _gate = new();
+        private readonly System.Collections.Generic.HashSet<string> _enqueuedPaths = new(StringComparer.OrdinalIgnoreCase);
         private Process? _process;
         private StreamWriter? _stdin;
 
@@ -36,7 +40,12 @@ namespace UltimateKtv.Infrastructure
             {
                 lock (_gate)
                 {
-                    if (!EnsureStartedLocked()) return;
+                    if (!_enqueuedPaths.Add(videoPath)) return;
+                    if (!EnsureStartedLocked())
+                    {
+                        _enqueuedPaths.Remove(videoPath);
+                        return;
+                    }
 
                     var payload = JsonConvert.SerializeObject(new
                     {
@@ -46,7 +55,7 @@ namespace UltimateKtv.Infrastructure
                         DurationSeconds = durationSeconds,
                         GenerateLyrics = true,
                         GenerateAccompaniment = false,
-                        GeneratePitch = false,
+                        GeneratePitch = true,
                         ForceOverwriteAss = false
                     });
 
@@ -122,14 +131,22 @@ namespace UltimateKtv.Infrastructure
 
                 string? videoPath = obj["videoPath"]?.ToString();
                 string? assPath = obj["assPath"]?.ToString();
+                string? pitchPath = obj["pitchPath"]?.ToString();
                 bool lyricsGenerated = obj["lyricsGenerated"]?.Value<bool>() ?? false;
                 if (!string.IsNullOrWhiteSpace(videoPath))
                 {
+                    lock (_gate) { _enqueuedPaths.Remove(videoPath); }
                     if (lyricsGenerated && !string.IsNullOrWhiteSpace(assPath))
                     {
                         AppLogger.LogInfo($"[AiSidecar] Lyrics ready for reload/next play: video='{videoPath}', ass='{assPath}'");
                     }
                     SongCompleted?.Invoke(videoPath, assPath);
+
+                    if (!string.IsNullOrWhiteSpace(pitchPath) && File.Exists(pitchPath))
+                    {
+                        AppLogger.LogInfo($"[AiSidecar] Pitch track ready: video='{videoPath}', pitch='{pitchPath}'");
+                        PitchCompleted?.Invoke(videoPath, pitchPath);
+                    }
                 }
             }
             catch

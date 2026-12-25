@@ -41,7 +41,7 @@ public sealed class AiJobRequest
     public double? DurationSeconds { get; init; }
     public bool GenerateLyrics { get; init; } = true;
     public bool GenerateAccompaniment { get; init; } = false; // Phase 2 啟用
-    public bool GeneratePitch { get; init; } = false;         // Phase 3 啟用
+    public bool GeneratePitch { get; init; } = true;          // Phase 3 啟用
     public bool ForceOverwriteAss { get; init; } = false;     // 預設絕不覆蓋既有手作 .ass
 }
 

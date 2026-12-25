@@ -6,6 +6,49 @@
     <Grid x:Name="VideoContainer" Background="{StaticResource BrushSurfaceSunken}" MouseLeftButtonDown="VideoContainer_MouseLeftButtonDown">
         <!-- Marquee Container for overlay text -->
         <Grid x:Name="MarqueeContainer" Panel.ZIndex="100" />
+
+        <!-- Pitch Guide Ribbon Overlay (Phase 3) -->
+        <local:PitchGuideRibbonElement x:Name="PitchGuideRibbon"
+                                       xmlns:local="clr-namespace:UltimateKtv"
+                                       Panel.ZIndex="60"
+                                       Width="760"
+                                       Height="96"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Top"
+                                       Margin="0,24,0,0"
+                                       IsHitTestVisible="False"
+                                       Visibility="Collapsed" />
+
+        <!-- End-of-Song Score Summary Banner (Phase 3) -->
+        <Border x:Name="ScoreSummaryBanner"
+                Panel.ZIndex="110"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="#DD101626"
+                BorderBrush="#FFFFD740"
+                BorderThickness="2"
+                CornerRadius="16"
+                Padding="36,22"
+                IsHitTestVisible="False"
+                Visibility="Collapsed">
+            <StackPanel HorizontalAlignment="Center">
+                <TextBlock x:Name="ScoreSummaryTitleText"
+                           Text="演唱得分"
+                           Foreground="#FFE0E6F0"
+                           FontFamily="Microsoft JhengHei"
+                           FontSize="22"
+                           FontWeight="SemiBold"
+                           HorizontalAlignment="Center" />
+                <TextBlock x:Name="ScoreSummaryValueText"
+                           Text="88 分 (歡唱模式)"
+                           Foreground="#FFFFD740"
+                           FontFamily="Microsoft JhengHei"
+                           FontSize="44"
+                           FontWeight="Bold"
+                           Margin="0,6,0,0"
+                           HorizontalAlignment="Center" />
+            </StackPanel>
+        </Border>
         
         <!-- LRC Display -->
         <TextBlock x:Name="LrcTextBlock" 

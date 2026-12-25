@@ -22,6 +22,7 @@ public sealed class AiPipelineWorker : IDisposable
     private readonly SemaphoreSlim _signal = new(0);
     private readonly LrclibClient _lrclib = new();
     private readonly WhisperTranscriber _whisper;
+    private readonly PitchExtractor _pitchExtractor;
     private readonly HardwareProfile _hardware;
     private readonly string _ffmpegPath;
 
@@ -30,6 +31,7 @@ public sealed class AiPipelineWorker : IDisposable
         _ffmpegPath = ffmpegPath;
         _hardware = hardware ?? DetectHardware();
         _whisper = new WhisperTranscriber(_ffmpegPath, _hardware);
+        _pitchExtractor = new PitchExtractor(_ffmpegPath);
     }
 
     public void Enqueue(AiJobRequest request)
@@ -50,12 +52,15 @@ public sealed class AiPipelineWorker : IDisposable
                 reportJsonEvent(JsonConvert.SerializeObject(new { type = "started", videoPath = job.VideoPath, title = job.Title }));
                 var meta = await ProcessJobAsync(job, ct);
                 string assPath = Path.ChangeExtension(job.VideoPath, ".ass");
+                string pitchPath = Path.ChangeExtension(job.VideoPath, ".pitch");
                 reportJsonEvent(JsonConvert.SerializeObject(new
                 {
                     type = "completed",
                     videoPath = job.VideoPath,
                     assPath = File.Exists(assPath) ? assPath : null,
+                    pitchPath = File.Exists(pitchPath) ? pitchPath : null,
                     lyricsGenerated = meta.LyricsSource is "lrclib_aligned" or "whisper_only",
+                    pitchGenerated = File.Exists(pitchPath),
                     metadata = meta
                 }));
             }
@@ -137,6 +142,34 @@ public sealed class AiPipelineWorker : IDisposable
                         meta.LyricsSource = "whisper_only";
                         meta.LyricsVerified = false;
                     }
+                }
+            }
+        }
+
+        if (job.GeneratePitch)
+        {
+            string pitchPath = Path.ChangeExtension(job.VideoPath, ".pitch");
+            if (File.Exists(pitchPath))
+            {
+                meta.PitchFile = Path.GetFileName(pitchPath);
+            }
+            else
+            {
+                try
+                {
+                    string? extracted = await _pitchExtractor.ExtractToPitchFileAsync(job.VideoPath, pitchPath, ct);
+                    if (!string.IsNullOrWhiteSpace(extracted) && File.Exists(extracted))
+                    {
+                        meta.PitchFile = Path.GetFileName(extracted);
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"[AiPipelineWorker] Pitch extraction failed for '{job.Title}': {ex.Message}");
                 }
             }
         }

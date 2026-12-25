@@ -47,12 +47,49 @@ namespace UltimateKtv
                 // libmpv：電視畫面是原生視窗，滑鼠移動/雙擊由引擎回報 (DirectShow 不會觸發)
                 sharedMediaPlayer.VideoMouseActivity += Player_VideoMouseActivity;
                 sharedMediaPlayer.VideoDoubleClick += Player_VideoDoubleClick;
+                Infrastructure.AiSidecarClient.Instance.SongCompleted += AiSidecar_SongCompleted;
+                InitializePitchGuide();
                 DebugLog("Media player event handlers wired up.");
             }
             catch (Exception ex)
             {
                 DebugLog($"Error initializing media player: {ex.Message}\n{ex}");
             }
+        }
+
+        private void AiSidecar_SongCompleted(string videoPath, string? assPath)
+        {
+            if (string.IsNullOrWhiteSpace(assPath) || !File.Exists(assPath)) return;
+
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (string.IsNullOrWhiteSpace(PlayingFilePath)) return;
+
+                bool isCurrentSong;
+                try
+                {
+                    isCurrentSong = string.Equals(
+                        Path.GetFullPath(PlayingFilePath),
+                        Path.GetFullPath(videoPath),
+                        StringComparison.OrdinalIgnoreCase);
+                }
+                catch
+                {
+                    isCurrentSong = string.Equals(PlayingFilePath, videoPath, StringComparison.OrdinalIgnoreCase);
+                }
+
+                if (!isCurrentSong) return;
+
+                if (ktvPlayer is MpvPlayer mpvPlayer && mpvPlayer.LoadExternalSubtitle(assPath))
+                {
+                    _subtitleFile = assPath;
+                    // 若原本有退回顯示 .lrc，清除以免與剛熱載入的 .ass 重疊
+                    _currentLyrics = null;
+                    _currentLyricIndex = -1;
+                    _videoDisplayWindow?.UpdateLyrics("", Visibility.Collapsed);
+                    AppLogger.Log($"[Lyrics] Hot-reloaded AI .ass subtitle for current song: {assPath}");
+                }
+            });
         }
 
         private void Player_VideoMouseActivity(object? sender, EventArgs e)
@@ -288,6 +325,7 @@ namespace UltimateKtv
             _currentLyrics = null;
             _currentLyricIndex = -1;
             _videoDisplayWindow?.UpdateLyrics("", Visibility.Collapsed);
+            StopPitchGuideForSong(e.Reason == SongEndReason.Finished);
 
             if (e.Reason != SongEndReason.Replayed)
             {
@@ -364,6 +402,7 @@ namespace UltimateKtv
                 DebugLog($"     Audio: music={_vocal.MusicTrack}, fixed={_vocal.FixedTrack}, track={player.AudioTrack}, channel={player.AudioChannel}, streams={player.AudioStreams.Count}");
 
                 LoadLyricsForSong(player);
+                StartPitchGuideForSong(PlayingFilePath);
 
                 Debug.WriteLine($"Playing video path :      {PlayingFilePath}");
                 Debug.WriteLine($"        Audio Volume:     {_volume.OpenedLevel}");
@@ -436,6 +475,17 @@ namespace UltimateKtv
                 // 今日點唱、點唱紀錄、YouTube 長度；播放次數之後由播放進度觸發
                 long ticks = player.MediaDuration;
                 PlayRecorder.SongOpened(_playingSongData, IsPlayingYoutube, song.IsRandom, ticks > 0 ? TimeSpan.FromTicks(ticks) : TimeSpan.Zero);
+
+                // YouTube 舊快取/點唱紀錄播放時，若尚未有 .ai.json 則補排入 AI Sidecar 產生逐字歌詞
+                if (IsPlayingYoutube && _playingSongData != null && !string.IsNullOrWhiteSpace(PlayingFilePath))
+                {
+                    Infrastructure.AiSidecarClient.Instance.EnqueueSong(
+                        PlayingFilePath,
+                        _playingSongData.Name,
+                        null,
+                        ticks > 0 ? TimeSpan.FromTicks(ticks).TotalSeconds : null);
+                }
+
                 SetPlayerControlsEnabled(true);
                 SetPauseButtonResume(false); // Ensure pause button text is correct for new song
             }
@@ -483,6 +533,7 @@ namespace UltimateKtv
                     // Convert ticks to TimeSpan
                     var currentPosition = TimeSpan.FromTicks(currentPositionTicks);
                     var totalDuration = TimeSpan.FromTicks(totalDurationTicks);
+                    UpdatePitchGuide(currentPosition.TotalMilliseconds);
 
                     // Update time displays only when text actually changes (avoids constant relayout on every tick)
                     if (!_isUserDraggingProgressSlider)

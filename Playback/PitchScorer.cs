@@ -99,6 +99,9 @@ namespace UltimateKtv.Playback
         /// <summary>參考音高軌跡（唯讀）。</summary>
         public IReadOnlyList<PitchSample> ReferenceTrack => _reference;
 
+        /// <summary>目前已計分的有效音高影格數。</summary>
+        public int TotalScoredFrames => _totalScoredFrames;
+
         /// <summary>從 .pitch JSON 檔案載入參考音高。</summary>
         public bool LoadReferenceFromFile(string pitchFilePath)
         {
