@@ -75,6 +75,9 @@ namespace UltimateKtv
         /// <summary>套用設定檔中的渲染器、音效裝置、硬體加速等播放設定（每首歌開播前呼叫）。</summary>
         void ApplySettings(AppSettings settings);
 
+        /// <summary>YouTube 純淨背景模式：以深色舞台背景覆蓋原始畫面，保留字幕與疊加層。</summary>
+        void SetPureBackgroundMode(bool enabled) { }
+
         void Play();
         void Pause();
         void Stop();

@@ -279,6 +279,9 @@ namespace UltimateKtv
             PlayingFilePath = song.FilePath;
             SetPauseButtonResume(false);
 
+            bool pureBg = song.IsYoutube && SettingsManager.Instance.CurrentSettings.YoutubePureBackgroundMode;
+            _videoDisplayWindow?.Player?.SetPureBackgroundMode(pureBg);
+
             if (song.IsYoutube)
             {
                 // For YouTube, create a stand-in Song (not part of the song library)
@@ -399,6 +402,7 @@ namespace UltimateKtv
                     SettingsManager.Instance.CurrentSettings.IsLegacyAudioChannelDefinitionEnabled,
                     IsPlayingYoutube,
                     SettingsManager.Instance.CurrentSettings.YoutubeDefaultNoVocal);
+                player.SetPureBackgroundMode(IsPlayingYoutube && SettingsManager.Instance.CurrentSettings.YoutubePureBackgroundMode);
                 DebugLog($"     Audio: music={_vocal.MusicTrack}, fixed={_vocal.FixedTrack}, track={player.AudioTrack}, channel={player.AudioChannel}, streams={player.AudioStreams.Count}");
 
                 LoadLyricsForSong(player);

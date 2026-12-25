@@ -120,6 +120,9 @@ namespace UltimateKtv
         [Description("Youtube 預設消除人聲: 啟動時是否預設將 YouTube 影片設定為消除人聲模式 (點唱紀錄的 Track 有值時以 Track 為準，新下載的影片依此寫入 Track)。 true=開啟, false=關閉")]
         public bool YoutubeDefaultNoVocal { get; set; } = true;
 
+        [Description("Youtube 純淨背景模式: 播放 YouTube 歌曲時以深色舞台背景覆蓋原始 MV 畫面，消除硬字幕干擾並保留逐字歌詞與音準導唱 (僅套用於 YouTube 歌曲，不影響本機歌庫)。 true=開啟, false=關閉")]
+        public bool YoutubePureBackgroundMode { get; set; } = true;
+
         [Description("Youtube 搜尋數量: 設定 YouTube 搜尋時回傳的影片數量。有效範圍: 10 - 100。 預設值為 50。")]
         public int YoutubeSearchCount { get; set; } = 50;
 

@@ -27,6 +27,8 @@ namespace UltimateKtv
         // 播放不中斷、只改速度：若改用暫停/恢復，恢復後頭 ~0.75 秒重畫節奏不穩，跑馬燈剛出現會跳格 (實測)。
         // 它的事件不轉給程式。
         private const string IdleSource = "av://lavfi:color=c=black:s=64x36:r=60";
+        private const string PureBackgroundVf = "lavfi=[drawbox=x=0:y=0:w=iw:h=ih:color=#0B1020@1.0:t=fill]";
+        private bool _pureBackgroundMode;
         private long _idleEntryId = -1;
         private const int EVENT_CLIENT_MESSAGE = 16;
         private const string DoubleClickMessage = "ktv-dblclick";
@@ -545,12 +547,20 @@ namespace UltimateKtv
             if (_previewEnabled) _preview?.SetPaused(true);
         }
 
+        public void SetPureBackgroundMode(bool enabled)
+        {
+            _pureBackgroundMode = enabled;
+            if (_ctx != IntPtr.Zero)
+                SetProperty("vf", enabled ? PureBackgroundVf : "");
+        }
+
         public void Stop()
         {
             CancelMergedSeek();
             _songRequested = false;
             _fileLoaded = false;
             _positionTimer.Stop();
+            SetProperty("vf", "");
             Command("stop");
             _preview?.Stop();
         }
@@ -617,6 +627,7 @@ namespace UltimateKtv
             // 有字幕檔時 mpv 選它 (只指定一個 sub-files 就預設顯示)；沒有時自動選有預設旗標的內嵌字幕軌
             SetProperty("sid", "auto");
             ApplyPlainSubtitleStyle();
+            SetProperty("vf", _pureBackgroundMode ? PureBackgroundVf : "");
             int err = Command("loadfile", target, "replace");
             if (err < 0)
             {

@@ -203,6 +203,45 @@ public class HttpServer : IDisposable
 
 	private async Task HandlePost(HttpContext context)
 	{
+		var queryParams = context.Request.Query.ToDictionary(x => x.Key, x => x.Value.ToString());
+		string queryType = queryParams.TryGetValue("queryType", out var qt) ? qt : "";
+
+		if (queryType == "submitlyrics")
+		{
+			string videoId = queryParams.TryGetValue("videoId", out var qv) ? qv : "";
+			string lyrics = queryParams.TryGetValue("lyrics", out var ql) ? ql : "";
+
+			string contentType = context.Request.ContentType ?? "";
+			if (contentType.Contains("application/json", StringComparison.OrdinalIgnoreCase))
+			{
+				using var reader = new StreamReader(context.Request.Body, Encoding.UTF8);
+				string body = await reader.ReadToEndAsync();
+				if (!string.IsNullOrWhiteSpace(body))
+				{
+					try
+					{
+						var json = JObject.Parse(body);
+						if (string.IsNullOrEmpty(videoId)) videoId = json["videoId"]?.ToString() ?? "";
+						if (string.IsNullOrEmpty(lyrics)) lyrics = json["lyrics"]?.ToString() ?? "";
+					}
+					catch { }
+				}
+			}
+			else if (context.Request.HasFormContentType)
+			{
+				var postForm = await context.Request.ReadFormAsync();
+				if (string.IsNullOrEmpty(videoId)) videoId = postForm["videoId"].ToString();
+				if (string.IsNullOrEmpty(lyrics)) lyrics = postForm["lyrics"].ToString();
+			}
+
+			string resultJson = HandleSubmitLyrics(videoId, lyrics);
+			context.Response.StatusCode = 200;
+			context.Response.ContentType = "application/json; charset=UTF-8";
+			context.Response.Headers["Server"] = "UltimateKTV-Remote-Server";
+			await context.Response.WriteAsync(resultJson, Encoding.UTF8);
+			return;
+		}
+
 		var form = await context.Request.ReadFormAsync();
 		var paramsStr = string.Join(";", form.Select(x => $"{x.Key}={x.Value}"));
 		
@@ -293,7 +332,7 @@ public class HttpServer : IDisposable
 	/// <summary>手機 API 請求的參數；沒有帶的參數為空字串。</summary>
 	private sealed record ApiRequest(HttpContext Context, Dictionary<string, string> Params)
 	{
-		private string Get(string key) => Params.TryGetValue(key, out var v) ? v : string.Empty;
+		public string Get(string key) => Params.TryGetValue(key, out var v) ? v : string.Empty;
 		public string Value => Get("value");
 		public string Lang => Get("lang");
 		public string Singer => Get("singer");
@@ -301,6 +340,9 @@ public class HttpServer : IDisposable
 		public string Rows => Get("rows");
 		public string User => Get("user");
 		public string Type => Get("type");
+		public string Id => Get("id");
+		public string VideoId => Get("videoId");
+		public string Lyrics => Get("lyrics");
 	}
 
 	/// <summary>
@@ -338,6 +380,8 @@ public class HttpServer : IDisposable
 			["orderyoutubehistory"] = Query(r => HttpServerHelper.OrderYoutubeHistory(r.Value, r.User, Remote)),
 			["orderyoutubefavorite"] = Query(r => HttpServerHelper.OrderYoutubeFavorite(r.Value, r.User, Remote)),
 			["queryyoutubehistory"] = Poll(r => HttpServerHelper.QueryYoutubeHistory(r.Page, r.Rows)),
+			["submitlyrics"] = Query(r => HandleSubmitLyrics(r.VideoId, r.Lyrics)),
+			["deleteyoutubehistory"] = Query(r => HandleDeleteYoutubeHistory(r.Id, r.VideoId)),
 			["checknewyoutube"] = new(true, _ => HttpServerHelper.CheckNewYoutubeAsync(Remote)),
 			["importnewyoutube"] = new(false, _ => HttpServerHelper.ImportNewYoutubeAsync(Remote)),
 			["queryyoutubequeue"] = Poll(_ => HttpServerHelper.QueryYoutubeQueue(Remote)),
@@ -421,6 +465,90 @@ public class HttpServer : IDisposable
 		context.Response.ContentType = "text/html; charset=UTF-8";
 		context.Response.Headers["Server"] = "UltimateKTV-Remote-Server";
 		await context.Response.WriteAsync(html, Encoding.UTF8);
+	}
+
+	private static string HandleSubmitLyrics(string videoId, string lyrics)
+	{
+		if (string.IsNullOrWhiteSpace(videoId) || string.IsNullOrWhiteSpace(lyrics))
+		{
+			return JsonConvert.SerializeObject(new { success = false, message = "請提供影片 ID 與歌詞內容" });
+		}
+
+		try
+		{
+			var record = SongDatas.GetYoutubeHistoryByVideoId(videoId) ?? SongDatas.GetYoutubeHistoryById(videoId);
+			string? fileName = record?["FileName"]?.ToString();
+			string title = record?["Name"]?.ToString() ?? videoId;
+			string? singer = record?["Singer"]?.ToString();
+
+			string? videoPath = null;
+			string ytDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "YoutubeDownloads");
+
+			if (!string.IsNullOrWhiteSpace(fileName))
+			{
+				videoPath = Path.IsPathRooted(fileName) ? fileName : Path.Combine(ytDir, fileName);
+			}
+
+			if (string.IsNullOrEmpty(videoPath) || !File.Exists(videoPath))
+			{
+				if (Directory.Exists(ytDir))
+				{
+					videoPath = Directory.EnumerateFiles(ytDir, $"*_{videoId}.mp4").FirstOrDefault()
+						?? Directory.EnumerateFiles(ytDir, $"*{videoId}*.mp4").FirstOrDefault();
+				}
+			}
+
+			if (string.IsNullOrEmpty(videoPath) || !File.Exists(videoPath))
+			{
+				return JsonConvert.SerializeObject(new { success = false, message = "找不到對應的本機影片檔案，請先下載該歌曲" });
+			}
+
+			string videoDir = Path.GetDirectoryName(videoPath) ?? ytDir;
+			string videoBase = Path.Combine(videoDir, Path.GetFileNameWithoutExtension(videoPath));
+			bool isLrc = System.Text.RegularExpressions.Regex.IsMatch(lyrics, @"\[\d{1,2}:\d{2}(\.\d{1,3})?\]");
+
+			string targetPath = isLrc ? videoBase + ".lrc" : videoBase + ".txt";
+			string alternatePath = isLrc ? videoBase + ".txt" : videoBase + ".lrc";
+
+			File.WriteAllText(targetPath, lyrics.Trim(), new UTF8Encoding(false));
+			try { if (File.Exists(alternatePath)) File.Delete(alternatePath); } catch { }
+
+			string[] stalePaths = { videoBase + ".ai.json", videoBase + ".ass", videoPath + ".ai.json", videoPath + ".ass" };
+			foreach (var stale in stalePaths)
+			{
+				try { if (File.Exists(stale)) File.Delete(stale); } catch { }
+			}
+
+			Infrastructure.AiSidecarClient.Instance.EnqueueSong(videoPath, title, singer);
+			AppLogger.Log($"[Web Lyrics] Saved manual {(isLrc ? "LRC" : "TXT")} lyrics for {videoId} ({Path.GetFileName(targetPath)}) and enqueued AI regeneration.");
+
+			return JsonConvert.SerializeObject(new
+			{
+				success = true,
+				format = isLrc ? "lrc" : "txt",
+				message = "歌詞已儲存，正在重新生成字幕..."
+			});
+		}
+		catch (Exception ex)
+		{
+			AppLogger.LogError($"[Web Lyrics] Failed to submit lyrics for {videoId}", ex);
+			return JsonConvert.SerializeObject(new { success = false, message = $"儲存失敗：{ex.Message}" });
+		}
+	}
+
+	private static string HandleDeleteYoutubeHistory(string id, string videoId)
+	{
+		if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(videoId))
+		{
+			return JsonConvert.SerializeObject(new { success = false, message = "缺少歌曲 ID 或影片 ID" });
+		}
+
+		bool deleted = SongLibrary.DeleteYoutubeHistory(id, videoId);
+		return JsonConvert.SerializeObject(new
+		{
+			success = deleted,
+			message = deleted ? "已刪除點播記錄" : "刪除失敗或記錄已不存在"
+		});
 	}
 
 	private string GetDebugInfo()

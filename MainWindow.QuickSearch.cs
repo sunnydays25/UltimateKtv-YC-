@@ -1023,13 +1023,17 @@ namespace UltimateKtv
                     ApplyQuickSongListLayout();
                     if (!useYoutubeGrid)
                     {
-                        // 歌星搜尋時列出的是歌手，不顯示插播/最愛；Youtube 列表 (點播記錄；搜尋結果用縮圖格，只有 ♥) 與一般列表一樣有插播/最愛
+                        // 歌星搜尋時列出的是歌手，不顯示插播/最愛；Youtube 點播記錄加上刪除按鈕
                         bool isYoutubeList = _searchMode == SearchMode.Youtube;
+                        bool isYoutubeHistory = _currentQuickMethod == QuickMethod.YoutubeHistory;
                         QuickActionsColumn.Visibility = _isSingerSearchMode ? Visibility.Collapsed : Visibility.Visible;
+                        var actionsWidth = (DataGridLength)FindResource(isYoutubeHistory ? "YoutubeHistoryActionsColumnWidth" : "SongActionsColumnWidth");
+                        QuickActionsColumn.Width = actionsWidth;
+                        QuickActionsColumn.CellTemplate = (DataTemplate)FindResource(isYoutubeHistory ? "YoutubeHistoryActionsCellTemplate" : "SongListActionsCellTemplate");
                         // Youtube 列表不需要語言欄，歌名欄 = 1100 扣掉操作欄，歌曲時間欄取剩餘寬度 (約 200)
                         QuickLanguageColumn.Visibility = isYoutubeList ? Visibility.Collapsed : Visibility.Visible;
                         double songNameWidth = isYoutubeList
-                            ? 1100 - ((DataGridLength)FindResource("SongActionsColumnWidth")).Value
+                            ? 1100 - actionsWidth.Value
                             : ((DataGridLength)FindResource("SongNameColumnWidth")).Value;
                         QuickSongNameColumn.Width = new DataGridLength(songNameWidth);
                         // 就地換頁：沿用既有的 DataGridRow，避免每次換頁重建所有列

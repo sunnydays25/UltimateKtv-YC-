@@ -2863,6 +2863,7 @@
                 }
 
                 let html = '';
+                const escapeAttr = (str) => String(str || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
                 history.forEach(item => {
                     const dbId = item.Id;
                     const videoId = item.Url || item.Id;
@@ -2870,11 +2871,15 @@
                     const qkey = item.Url ? `y:${item.Url}` : `h:${dbId}`; // 沒有影片 ID 的舊紀錄由伺服器用紀錄 Id 查
                     html += `
                         <div id="yt-row-${videoId}" data-qkey="${qkey}" class="song-item wrap-mode" style="flex-direction: column; align-items: stretch;" onclick="orderYoutubeHistory('${dbId}', '${videoId}')">
-                            <div style="display: flex; align-items: center; width: 100%;">
-                                <div class="song-info">
+                            <div style="display: flex; align-items: center; width: 100%; gap: 8px;">
+                                <div class="song-info" style="flex: 1; min-width: 0;">
                                     <span class="song-name" style="flex: 1;">${title}</span>
                                 </div>
                                 <span id="yt-status-${videoId}" class="yt-status"></span>
+                                <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                                    <button type="button" onclick="event.stopPropagation(); openLyricsModal(this.dataset.vid, this.dataset.title)" data-vid="${escapeAttr(videoId)}" data-title="${escapeAttr(title)}" style="padding: 4px 8px; font-size: 12px; border: 1px solid #1976d2; background: #e3f2fd; color: #1565c0; border-radius: 6px; cursor: pointer; white-space: nowrap;">📝 補歌詞</button>
+                                    <button type="button" onclick="event.stopPropagation(); deleteYoutubeHistoryItem(this.dataset.id, this.dataset.vid, this.dataset.title)" data-id="${escapeAttr(dbId)}" data-vid="${escapeAttr(videoId)}" data-title="${escapeAttr(title)}" style="padding: 4px 8px; font-size: 12px; border: 1px solid #d32f2f; background: #ffebee; color: #c62828; border-radius: 6px; cursor: pointer;" title="刪除">🗑</button>
+                                </div>
                             </div>
                             <div id="yt-progress-container-${videoId}" style="display: none; width: 100%; margin-top: 10px;">
                                 <div style="display: flex; justify-content: space-between; font-size: 13px; color: #f57c00; font-weight: bold; margin-bottom: 4px;">
@@ -2951,7 +2956,87 @@
                 showToast(t('Web.NoResponse', '伺服器無回應，請稍後再試'), 'error');
             }
         }
+
+        // Manual lyrics modal & delete YouTube history
+        let currentLyricsVideoId = '';
+
+        function openLyricsModal(videoId, title) {
+            currentLyricsVideoId = videoId;
+            document.getElementById('lyricsModalTitle').textContent = `📝 補歌詞 — ${title}`;
+            document.getElementById('lyricsModalInput').value = '';
+            document.getElementById('lyricsModal').style.display = 'flex';
+            document.getElementById('lyricsModalInput').focus();
+        }
+
+        function closeLyricsModal() {
+            document.getElementById('lyricsModal').style.display = 'none';
+            currentLyricsVideoId = '';
+        }
+
+        async function submitManualLyrics() {
+            const lyrics = document.getElementById('lyricsModalInput').value.trim();
+            if (!lyrics) {
+                showToast('請貼上歌詞內容', 'error');
+                return;
+            }
+            const btn = document.getElementById('lyricsModalSubmitBtn');
+            btn.disabled = true;
+            btn.textContent = '送出中...';
+            try {
+                const response = await fetch('?queryType=submitlyrics', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ videoId: currentLyricsVideoId, lyrics })
+                });
+                const data = await response.json();
+                if (data.success) {
+                    showToast(data.message || '歌詞已儲存，正在重新生成字幕...', 'success');
+                    closeLyricsModal();
+                } else {
+                    showToast(data.message || '送出歌詞失敗', 'error');
+                }
+            } catch (error) {
+                console.error('Submit lyrics failed:', error);
+                showToast(t('Web.NoResponse', '伺服器無回應，請稍後再試'), 'error');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '送出歌詞';
+            }
+        }
+
+        async function deleteYoutubeHistoryItem(id, videoId, title) {
+            if (!confirm(`確定要刪除「${title}」嗎？\n這也會一併清除本機影片與字幕快取。`)) return;
+            try {
+                const response = await fetch(`?queryType=deleteyoutubehistory&id=${encodeURIComponent(id)}&videoId=${encodeURIComponent(videoId)}`);
+                const data = await response.json();
+                if (data.success) {
+                    showToast(data.message || '已刪除點播記錄', 'success');
+                    loadYoutubeHistory();
+                } else {
+                    showToast(data.message || '刪除失敗', 'error');
+                }
+            } catch (error) {
+                console.error('Delete YouTube history failed:', error);
+                showToast(t('Web.NoResponse', '伺服器無回應，請稍後再試'), 'error');
+            }
+        }
     </script>
+
+    <!-- Manual Lyrics Submission Modal -->
+    <div id="lyricsModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 9999; align-items: center; justify-content: center; padding: 16px;" onclick="if(event.target===this) closeLyricsModal()">
+        <div style="background: #fff; color: #222; border-radius: 12px; width: 100%; max-width: 520px; padding: 20px; box-shadow: 0 8px 32px rgba(0,0,0,0.25); display: flex; flex-direction: column; gap: 12px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <h3 id="lyricsModalTitle" style="margin: 0; font-size: 16px; color: #1565c0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">📝 補歌詞</h3>
+                <button type="button" onclick="closeLyricsModal()" style="border: none; background: transparent; font-size: 20px; cursor: pointer; color: #666;">&times;</button>
+            </div>
+            <div style="font-size: 12px; color: #666;">支援純文字歌詞或 <code>[mm:ss]</code> LRC 時間軸格式，送出後將自動重新生成卡拉 OK 字幕。</div>
+            <textarea id="lyricsModalInput" rows="10" placeholder="請在此貼上歌詞..." style="width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 14px; font-family: inherit; resize: vertical;"></textarea>
+            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button type="button" onclick="closeLyricsModal()" style="padding: 8px 16px; border: 1px solid #ccc; background: #f5f5f5; color: #333; border-radius: 8px; cursor: pointer;">取消</button>
+                <button id="lyricsModalSubmitBtn" type="button" onclick="submitManualLyrics()" style="padding: 8px 16px; border: none; background: #1976d2; color: #fff; border-radius: 8px; cursor: pointer; font-weight: bold;">送出歌詞</button>
+            </div>
+        </div>
+    </div>
 </body>
 
 </html>

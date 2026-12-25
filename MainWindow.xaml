@@ -884,6 +884,7 @@
         <DataGridLength x:Key="LanguageSongNameColumnWidth">780</DataGridLength>
         <DataGridLength x:Key="SongLanguageColumnWidth">120</DataGridLength>
         <DataGridLength x:Key="SongActionsColumnWidth">230</DataGridLength>
+        <DataGridLength x:Key="YoutubeHistoryActionsColumnWidth">318</DataGridLength>
 
         <!-- 歌名文字 (非國語顯示淺藍色) -->
         <Style x:Key="SongListNameCellTextStyle" TargetType="TextBlock">
@@ -1002,6 +1003,22 @@
                 <Button Width="76" ToolTip="{DynamicResource Str.Song.AddFavorite}"
                         Style="{StaticResource SongRowActionButtonStyle}" Click="SongFavoriteButton_Click">
                     <materialDesign:PackIcon Kind="HeartOutline" Width="32" Height="32"/>
+                </Button>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- YouTube 點唱紀錄的操作欄：插播、加入最愛、刪除 (刪除本機快取與 AI 檔案) -->
+        <DataTemplate x:Key="YoutubeHistoryActionsCellTemplate">
+            <StackPanel Orientation="Horizontal">
+                <Button Content="{DynamicResource Str.Song.Insert}" Width="110" Margin="0,0,12,0"
+                        Style="{StaticResource SongRowActionButtonStyle}" Click="SongInsertButton_Click"/>
+                <Button Width="76" Margin="0,0,12,0" ToolTip="{DynamicResource Str.Song.AddFavorite}"
+                        Style="{StaticResource SongRowActionButtonStyle}" Click="SongFavoriteButton_Click">
+                    <materialDesign:PackIcon Kind="HeartOutline" Width="32" Height="32"/>
+                </Button>
+                <Button Width="76" ToolTip="刪除"
+                        Style="{StaticResource SongRowActionButtonStyle}" Click="YoutubeHistoryDeleteButton_Click">
+                    <materialDesign:PackIcon Kind="DeleteOutline" Width="32" Height="32"/>
                 </Button>
             </StackPanel>
         </DataTemplate>

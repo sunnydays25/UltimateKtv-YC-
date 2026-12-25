@@ -296,6 +296,35 @@ namespace UltimateKtv
                 item.IsInYoutubeHistory = true;
         }
 
+        /// <summary>刪除 YouTube 點唱紀錄與本機快取影片/AI 檔案。</summary>
+        private void YoutubeHistoryDeleteButton_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if ((sender as FrameworkElement)?.DataContext is not SongDisplayItem songItem || string.IsNullOrEmpty(songItem.SongId))
+                return;
+
+            var result = MessageBox.Show(
+                $"確定要刪除 YouTube 點唱紀錄「{songItem.SongName}」以及本機快取影片與 AI 檔案嗎？",
+                "刪除確認",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            if (result != MessageBoxResult.Yes)
+            {
+                ClearSongGridsSelection();
+                return;
+            }
+
+            AppLogger.Log($"User action: Delete YouTube history '{songItem.SongName}' (Id={songItem.SongId}, YoutubeId={songItem.YoutubeId})");
+            SongLibrary.DeleteYoutubeHistory(songItem.SongId, songItem.YoutubeId);
+
+            if (_currentQuickMethod == QuickMethod.YoutubeHistory)
+            {
+                UpdateSearchWords(true, resetPage: false);
+            }
+            ClearSongGridsSelection();
+        }
+
         /// <summary>取消下載：停止目前這首並清空下載佇列。</summary>
         private void YoutubeCancelDownloadBtn_Click(object sender, RoutedEventArgs e)
         {
