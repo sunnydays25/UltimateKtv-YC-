@@ -235,9 +235,11 @@ namespace UltimateKtv
                     new Rect(cursorX - 14, ty - barHeight * 0.75, 28, barHeight * 1.5), 6, 6);
             }
 
-            // 5. Live singer pitch glowing trail
+            // 5. Live singer pitch glowing trail + live dot at playhead
             Point? prevPt = null;
             double prevT = 0;
+            Point? latestPt = null;
+            bool latestOnPitch = false;
             foreach (var pt in _singerTrail)
             {
                 if (pt.TimeMs < windowStartMs || pt.TimeMs > windowEndMs) continue;
@@ -245,12 +247,22 @@ namespace UltimateKtv
                 double y = MidiToY(pt.Midi, h, midiRange);
                 var curPt = new Point(x, y);
 
-                if (prevPt.HasValue && pt.TimeMs - prevT < 120.0)
+                if (prevPt.HasValue && pt.TimeMs - prevT < 500.0)
                 {
                     dc.DrawLine(pt.OnPitch ? OnPitchPen : OffPitchPen, prevPt.Value, curPt);
                 }
                 prevPt = curPt;
                 prevT = pt.TimeMs;
+                latestPt = curPt;
+                latestOnPitch = pt.OnPitch;
+            }
+
+            if (latestPt.HasValue)
+            {
+                var dotColor = latestOnPitch ? Color.FromArgb(255, 76, 255, 130) : Color.FromArgb(255, 255, 110, 110);
+                var glowColor = latestOnPitch ? Color.FromArgb(110, 76, 255, 130) : Color.FromArgb(110, 255, 110, 110);
+                dc.DrawEllipse(new SolidColorBrush(glowColor), null, latestPt.Value, 10, 10);
+                dc.DrawEllipse(new SolidColorBrush(dotColor), new Pen(Brushes.White, 1.5), latestPt.Value, 5, 5);
             }
 
             // 6. Score & mode badge (top-right): show "--" until mic singing is actually scored
@@ -357,7 +369,9 @@ namespace UltimateKtv
                     _lastOverlayTickMs = now;
                     var parent = _ribbon.Parent as FrameworkElement;
                     double parentW = parent?.ActualWidth ?? 0;
-                    double w = parentW > 200 ? Math.Max(400.0, parentW - 48.0) : 1200.0;
+                    double screenW = SystemParameters.PrimaryScreenWidth;
+                    double baseW = Math.Max(parentW, screenW);
+                    double w = baseW > 200 ? Math.Max(400.0, baseW - 48.0) : 1480.0;
                     double h = _ribbon.Height > 0 ? _ribbon.Height : 155.0;
                     var detached = _ribbon.CreateDetachedSnapshot(w, h);
                     var prev = _activeItem;
