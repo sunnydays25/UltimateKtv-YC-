@@ -4,7 +4,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Linq;
 using Newtonsoft.Json;
+using OpenCCNET;
 using UltimateKtv.AiSidecar.Models;
 
 namespace UltimateKtv.AiSidecar.Services;
@@ -80,7 +82,10 @@ public sealed class AiPipelineWorker : IDisposable
                 if (lrc is { SyncedLines.Count: > 0 })
                 {
                     int durationMs = (int)((job.DurationSeconds ?? 240) * 1000);
-                    var aligned = LyricsAligner.AlignSyncedLrcWithWhisper(lrc.SyncedLines, Array.Empty<WordTimestamp>(), durationMs);
+                    var traditionalLines = lrc.SyncedLines
+                        .Select(x => new LrcLineEntry(x.TimeMs, ZhConverter.HansToTW(x.Text)))
+                        .ToList();
+                    var aligned = LyricsAligner.AlignSyncedLrcWithWhisper(traditionalLines, Array.Empty<WordTimestamp>(), durationMs);
                     if (AssGenerator.WriteAssIfAllowed(job.VideoPath, job.Title, aligned, isVerified: true, job.ForceOverwriteAss, out _))
                     {
                         meta.LyricsSource = "lrclib_aligned";

@@ -164,6 +164,13 @@ namespace UltimateKtv
                 _ = OrderSongAsync(ordered, OrderSource.YouTube, insertFirst: e.Job.InsertFirst,
                     origin: TakeYoutubeOrderOrigin(e.Job.VideoId));
 
+                // 背景觸發 AI Sidecar 產出逐字 KTV 歌詞 (.ass)，不影響點歌流程
+                Infrastructure.AiSidecarClient.Instance.EnqueueSong(
+                    e.Job.FilePath,
+                    song.SongName,
+                    song.Singer,
+                    lengthSeconds > 0 ? lengthSeconds : null);
+
                 if (!e.WasCached && _currentQuickMethod == QuickMethod.YoutubeHistory)
                 {
                     UpdateSearchWords(true, resetPage: false);

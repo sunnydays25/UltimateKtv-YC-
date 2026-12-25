@@ -1,0 +1,123 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using Newtonsoft.Json;
+
+namespace UltimateKtv.Infrastructure
+{
+    /// <summary>
+    /// 主程式與 UltimateKtv.AiSidecar.exe 的輕量級橋接器。
+    /// 採延遲啟動、單一背景進程、stdin JSON-Lines 通訊；任何失敗皆靜默紀錄，絕不影響點歌主流程。
+    /// </summary>
+    public sealed class AiSidecarClient : IDisposable
+    {
+        public static AiSidecarClient Instance { get; } = new();
+
+        private readonly object _gate = new();
+        private Process? _process;
+        private StreamWriter? _stdin;
+
+        private AiSidecarClient() { }
+
+        public void EnqueueSong(string videoPath, string title, string? artist = null, double? durationSeconds = null)
+        {
+            if (string.IsNullOrWhiteSpace(videoPath) || !File.Exists(videoPath)) return;
+
+            // 若已有 .ai.json 紀錄則不重複排隊
+            string metaPath = Path.ChangeExtension(videoPath, ".ai.json");
+            if (File.Exists(metaPath)) return;
+
+            try
+            {
+                lock (_gate)
+                {
+                    if (!EnsureStartedLocked()) return;
+
+                    var payload = JsonConvert.SerializeObject(new
+                    {
+                        VideoPath = videoPath,
+                        Title = title,
+                        Artist = artist,
+                        DurationSeconds = durationSeconds,
+                        GenerateLyrics = true,
+                        GenerateAccompaniment = false,
+                        GeneratePitch = false,
+                        ForceOverwriteAss = false
+                    });
+
+                    _stdin?.WriteLine(payload);
+                    _stdin?.Flush();
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.LogError($"AiSidecarClient: failed to enqueue '{title}'", ex);
+            }
+        }
+
+        private bool EnsureStartedLocked()
+        {
+            if (_process is { HasExited: false } && _stdin is not null) return true;
+
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            string sidecarExe = Path.Combine(baseDir, "AiSidecar", "UltimateKtv.AiSidecar.exe");
+            if (!File.Exists(sidecarExe))
+            {
+                return false;
+            }
+
+            string ffmpegPath = Path.Combine(baseDir, "Tools", "ffmpeg.exe");
+            var psi = new ProcessStartInfo
+            {
+                FileName = sidecarExe,
+                Arguments = File.Exists(ffmpegPath) ? $"\"{ffmpegPath}\"" : string.Empty,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+
+            _process = Process.Start(psi);
+            if (_process is null) return false;
+
+            _stdin = _process.StandardInput;
+            _process.OutputDataReceived += (_, e) =>
+            {
+                if (!string.IsNullOrWhiteSpace(e.Data))
+                {
+                    AppLogger.LogInfo($"[AiSidecar] {e.Data}");
+                }
+            };
+            _process.ErrorDataReceived += (_, e) =>
+            {
+                if (!string.IsNullOrWhiteSpace(e.Data))
+                {
+                    AppLogger.LogError($"[AiSidecar STDERR] {e.Data}");
+                }
+            };
+            _process.BeginOutputReadLine();
+            _process.BeginErrorReadLine();
+            return true;
+        }
+
+        public void Dispose()
+        {
+            lock (_gate)
+            {
+                try { _stdin?.Close(); } catch { }
+                try
+                {
+                    if (_process is { HasExited: false })
+                    {
+                        _process.Kill(entireProcessTree: true);
+                    }
+                }
+                catch { }
+                _process?.Dispose();
+                _process = null;
+                _stdin = null;
+            }
+        }
+    }
+}
