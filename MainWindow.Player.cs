@@ -87,6 +87,7 @@ namespace UltimateKtv
                     _currentLyrics = null;
                     _currentLyricIndex = -1;
                     _videoDisplayWindow?.UpdateLyrics("", Visibility.Collapsed);
+                    _videoDisplayWindow?.HideAiCornerStatus();
                     AppLogger.Log($"[Lyrics] Hot-reloaded AI .ass subtitle for current song: {assPath}");
                     if (YoutubeStatusText != null && !_isAiProcessingYoutube)
                     {
@@ -490,10 +491,15 @@ namespace UltimateKtv
                 // YouTube 舊快取/點唱紀錄播放時，若尚未有 .ass 或 .ai.json 則補排入 AI Sidecar 產生逐字歌詞並顯示狀態
                 if (IsPlayingYoutube && _playingSongData != null && !string.IsNullOrWhiteSpace(PlayingFilePath))
                 {
-                    if (_subtitleFile == null && YoutubeStatusText != null)
+                    if (_subtitleFile == null)
                     {
-                        YoutubeStatusText.Text = " AI 歌詞產生中（完成後將自動載入字幕）...";
-                        YoutubeStatusText.Visibility = Visibility.Visible;
+                        if (YoutubeStatusText != null)
+                        {
+                            YoutubeStatusText.Text = " AI 歌詞產生中（完成後將自動載入字幕）...";
+                            YoutubeStatusText.Visibility = Visibility.Visible;
+                        }
+                        string shortTitle = FormatShortSongTitle(_playingSongData.Name);
+                        _videoDisplayWindow?.ShowAiCornerStatus($"⏳ AI 歌詞生成中：{shortTitle}");
                     }
                     Infrastructure.AiSidecarClient.Instance.EnqueueSong(
                         PlayingFilePath,

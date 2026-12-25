@@ -156,6 +156,8 @@ namespace UltimateKtv
         private TvOverlayItem? _duetRoleBarOverlay;
         private System.Windows.Threading.DispatcherTimer? _scoreSummaryTimer;
         private System.Windows.Threading.DispatcherTimer? _duetRoleBarTimer;
+        private System.Windows.Threading.DispatcherTimer? _aiCornerRetryTimer;
+        private string? _pendingAiCornerStatusText;
 
         /// <summary>使用者在電視畫面點選合唱角色時觸發。</summary>
         public event Action<DuetRoleSelection>? DuetRoleSelected;
@@ -223,8 +225,108 @@ namespace UltimateKtv
 
             if (TvOverlay.IsComposited)
             {
-                _loadingOverlay = TvOverlay.ShowStatic(LoadingOverlayBanner, "tv-loading-banner");
+                if (_loadingOverlay != null)
+                {
+                    TvOverlay.Remove(_loadingOverlay);
+                    _loadingOverlay = null;
+                }
+
+                var detached = BuildDetachedLoadingBanner(title, statusMessage ?? string.Empty, progressPercent);
+                double width = LoadingOverlayBanner.ActualWidth;
+                if (width < 1)
+                {
+                    detached.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    width = Math.Ceiling(detached.DesiredSize.Width);
+                }
+                if (width >= 1)
+                {
+                    _loadingOverlay = TvOverlay.ShowDetached(detached, width, LoadingOverlayBanner, new Vector(0, 0));
+                }
             }
+        }
+
+        private Border BuildDetachedLoadingBanner(string title, string statusMessage, double? progressPercent)
+        {
+            var stack = new StackPanel
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                MaxWidth = 760
+            };
+
+            var header = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 12)
+            };
+
+            header.Children.Add(new Border
+            {
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#3338BDF8")),
+                BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF38BDF8")),
+                BorderThickness = new Thickness(1.5),
+                CornerRadius = new CornerRadius(26),
+                Width = 52,
+                Height = 52,
+                Margin = new Thickness(0, 0, 16, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = "⏳",
+                    FontSize = 26,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            });
+
+            header.Children.Add(new TextBlock
+            {
+                Text = title,
+                Foreground = Brushes.White,
+                FontFamily = new FontFamily("Microsoft JhengHei"),
+                FontSize = 30,
+                FontWeight = FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            stack.Children.Add(header);
+
+            stack.Children.Add(new TextBlock
+            {
+                Text = statusMessage,
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFD0E6FF")),
+                FontFamily = new FontFamily("Microsoft JhengHei"),
+                FontSize = 21,
+                TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 16)
+            });
+
+            var progressBar = new ProgressBar
+            {
+                Width = 460,
+                Height = 10,
+                Minimum = 0,
+                Maximum = 100,
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF38BDF8")),
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#33FFFFFF")),
+                BorderThickness = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                IsIndeterminate = !progressPercent.HasValue,
+                Value = progressPercent.HasValue ? Math.Clamp(progressPercent.Value, 0, 100) : 0
+            };
+            stack.Children.Add(progressBar);
+
+            return new Border
+            {
+                Background = LoadingOverlayBanner.Background,
+                BorderBrush = LoadingOverlayBanner.BorderBrush,
+                BorderThickness = LoadingOverlayBanner.BorderThickness,
+                CornerRadius = LoadingOverlayBanner.CornerRadius,
+                Padding = LoadingOverlayBanner.Padding,
+                Child = stack
+            };
         }
 
         public void HideLoadingBanner()
@@ -253,24 +355,95 @@ namespace UltimateKtv
         {
             if (AiCornerStatusBadge == null || AiCornerStatusText == null) return;
 
-            AiCornerStatusText.Text = statusText ?? string.Empty;
+            string text = statusText ?? string.Empty;
+            _pendingAiCornerStatusText = text;
+            AiCornerStatusText.Text = text;
             AiCornerStatusBadge.Visibility = Visibility.Visible;
             AiCornerStatusBadge.UpdateLayout();
 
             if (TvOverlay.IsComposited)
             {
-                if (_aiCornerStatusOverlay != null)
+                RenderAiCornerStatusOverlay(text);
+            }
+        }
+
+        private void RenderAiCornerStatusOverlay(string text)
+        {
+            if (AiCornerStatusBadge == null || AiCornerStatusText == null) return;
+            if (AiCornerStatusBadge.Visibility != Visibility.Visible) return;
+
+            if (_aiCornerStatusOverlay != null)
+            {
+                TvOverlay.Remove(_aiCornerStatusOverlay);
+                _aiCornerStatusOverlay = null;
+            }
+
+            // Use ShowDetached so RenderTargetBitmap renders TextBlock glyphs directly
+            // (VisualBrush in ShowStatic can produce blank text over native mpv HWND).
+            var copyText = new TextBlock
+            {
+                Text = text,
+                Foreground = AiCornerStatusText.Foreground,
+                FontFamily = AiCornerStatusText.FontFamily,
+                FontSize = AiCornerStatusText.FontSize,
+                FontWeight = AiCornerStatusText.FontWeight
+            };
+            var detached = new Border
+            {
+                Background = AiCornerStatusBadge.Background,
+                BorderBrush = AiCornerStatusBadge.BorderBrush,
+                BorderThickness = AiCornerStatusBadge.BorderThickness,
+                CornerRadius = AiCornerStatusBadge.CornerRadius,
+                Padding = AiCornerStatusBadge.Padding,
+                Child = copyText
+            };
+
+            double width = AiCornerStatusBadge.ActualWidth;
+            if (width < 1)
+            {
+                detached.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                width = Math.Ceiling(detached.DesiredSize.Width);
+            }
+
+            if (width >= 1)
+            {
+                _aiCornerStatusOverlay = TvOverlay.ShowDetached(detached, width, AiCornerStatusBadge, new Vector(0, 0));
+            }
+
+            // If mpv OSD size isn't ready yet right at MediaOpened, retry shortly so the badge appears on top of video.
+            if (_aiCornerStatusOverlay == null)
+            {
+                _aiCornerRetryTimer ??= new System.Windows.Threading.DispatcherTimer
                 {
-                    TvOverlay.Remove(_aiCornerStatusOverlay);
-                    _aiCornerStatusOverlay = null;
-                }
-                _aiCornerStatusOverlay = TvOverlay.ShowStatic(AiCornerStatusBadge, "ai-corner-status");
+                    Interval = TimeSpan.FromMilliseconds(250)
+                };
+                _aiCornerRetryTimer.Tick -= AiCornerRetryTimer_Tick;
+                _aiCornerRetryTimer.Tick += AiCornerRetryTimer_Tick;
+                _aiCornerRetryTimer.Start();
+            }
+            else
+            {
+                _aiCornerRetryTimer?.Stop();
+            }
+        }
+
+        private void AiCornerRetryTimer_Tick(object? sender, EventArgs e)
+        {
+            _aiCornerRetryTimer?.Stop();
+            if (AiCornerStatusBadge?.Visibility == Visibility.Visible &&
+                TvOverlay.IsComposited &&
+                _aiCornerStatusOverlay == null &&
+                !string.IsNullOrEmpty(_pendingAiCornerStatusText))
+            {
+                RenderAiCornerStatusOverlay(_pendingAiCornerStatusText);
             }
         }
 
         /// <summary>隱藏左下角 AI 狀態徽章。</summary>
         public void HideAiCornerStatus()
         {
+            _aiCornerRetryTimer?.Stop();
+            _pendingAiCornerStatusText = null;
             if (_aiCornerStatusOverlay != null)
             {
                 TvOverlay.Remove(_aiCornerStatusOverlay);
