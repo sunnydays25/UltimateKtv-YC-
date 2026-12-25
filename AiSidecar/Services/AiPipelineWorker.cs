@@ -101,13 +101,15 @@ public sealed class AiPipelineWorker : IDisposable
                     {
                         string metaPath = Path.ChangeExtension(job.VideoPath, ".ai.json");
                         string pitchPath = Path.ChangeExtension(job.VideoPath, ".pitch");
+                        var duetSegments = AssGenerator.ExtractDuetSegments(aligned);
                         var meta = new AiMetadata
                         {
                             ProcessedAtUtc = DateTime.UtcNow,
                             LyricsSource = "whisper_only",
                             LyricsVerified = false,
                             WhisperModel = whisperResult.ModelName,
-                            PitchFile = File.Exists(pitchPath) ? Path.GetFileName(pitchPath) : null
+                            PitchFile = File.Exists(pitchPath) ? Path.GetFileName(pitchPath) : null,
+                            DuetSegments = duetSegments.Count > 0 ? duetSegments : null
                         };
                         await File.WriteAllTextAsync(metaPath, JsonConvert.SerializeObject(meta, Formatting.Indented), ct);
                         reportJsonEvent(JsonConvert.SerializeObject(new
@@ -176,6 +178,11 @@ public sealed class AiPipelineWorker : IDisposable
                     {
                         meta.LyricsSource = "lrclib_aligned";
                         meta.LyricsVerified = true;
+                        var duetSegments = AssGenerator.ExtractDuetSegments(aligned);
+                        if (duetSegments.Count > 0)
+                        {
+                            meta.DuetSegments = duetSegments;
+                        }
                         emittedAnyCompleted = true;
                         reportJsonEvent(JsonConvert.SerializeObject(new
                         {

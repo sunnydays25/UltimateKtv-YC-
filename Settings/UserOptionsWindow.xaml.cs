@@ -362,7 +362,7 @@ namespace UltimateKtv
 
             // Set Random Play settings
             RandomPlayToggle.IsChecked = settings.RandomPlayEnabled;
-            // Select category by matching Tag value (0, 1, 2, or 10)
+            // Select category by matching Tag value (0, 1, 2, 3, 4, or 10)
             SelectComboBoxItemByTag(RandomPlayCategoryComboBox, settings.RandomPlayCategory);
             RandomPlayAudioChannelComboBox.SelectedIndex = settings.RandomPlayAudioChannel;
             InitializeFavoriteUserComboBox();
@@ -697,7 +697,7 @@ namespace UltimateKtv
 
                     if (version != _httpQrVersion) return; // toggled again meanwhile
 
-                    HttpStatusText.Text = Loc.T("Options.ServerRunning", serverUrl);
+                    HttpStatusText.Text = $"區網連線網址: {serverUrl}";
                     QrCodeImage.Source = qrImage;
                     QrCodeImage.Visibility = qrImage != null ? Visibility.Visible : Visibility.Collapsed;
                 }

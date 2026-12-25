@@ -73,6 +73,8 @@ namespace UltimateKtv
 
             RecordingManager.Instance.MicAudioCaptured += OnMicAudioCapturedForPitch;
             AiSidecarClient.Instance.PitchCompleted += OnAiSidecarPitchCompleted;
+            AiSidecarClient.Instance.SongCompleted += OnAiSidecarSongCompletedForUi;
+            InitializeDuetAutoSwitch();
         }
 
         private void StartPitchGuideForSong(string? filePath)
@@ -89,6 +91,9 @@ namespace UltimateKtv
                 _videoDisplayWindow.PitchGuideOverlay.IsEnabled = false;
             }
 
+            UpdateAiCornerBadgeForSong(filePath);
+            StartDuetForSong(filePath);
+
             if (string.IsNullOrWhiteSpace(filePath)) return;
 
             string pitchPath = Path.ChangeExtension(filePath, ".pitch");
@@ -96,6 +101,65 @@ namespace UltimateKtv
             {
                 TryLoadPitchTrackIntoOverlay(pitchPath);
             }
+        }
+
+        private void UpdateAiCornerBadgeForSong(string? filePath)
+        {
+            if (_videoDisplayWindow == null) return;
+            if (string.IsNullOrWhiteSpace(filePath))
+            {
+                _videoDisplayWindow.HideAiCornerStatus();
+                return;
+            }
+
+            bool hasLyrics =
+                File.Exists(Path.ChangeExtension(filePath, ".ass")) ||
+                File.Exists(Path.ChangeExtension(filePath, ".lrc")) ||
+                File.Exists(Path.ChangeExtension(filePath, ".srt"));
+
+            if (hasLyrics)
+            {
+                _videoDisplayWindow.HideAiCornerStatus();
+            }
+            else
+            {
+                string rawTitle = !string.IsNullOrWhiteSpace(_playback?.Current?.SongName)
+                    ? _playback.Current.SongName
+                    : Path.GetFileNameWithoutExtension(filePath);
+                string shortTitle = FormatShortSongTitle(rawTitle);
+                _videoDisplayWindow.ShowAiCornerStatus($"⏳ AI 歌詞生成中：{shortTitle}");
+            }
+        }
+
+        private void OnAiSidecarSongCompletedForUi(string videoPath, string? assPath)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (string.IsNullOrWhiteSpace(PlayingFilePath)) return;
+
+                bool isCurrentSong;
+                try
+                {
+                    isCurrentSong = string.Equals(
+                        Path.GetFullPath(PlayingFilePath),
+                        Path.GetFullPath(videoPath),
+                        StringComparison.OrdinalIgnoreCase);
+                }
+                catch
+                {
+                    isCurrentSong = string.Equals(PlayingFilePath, videoPath, StringComparison.OrdinalIgnoreCase);
+                }
+
+                if (!isCurrentSong) return;
+
+                if (!string.IsNullOrWhiteSpace(assPath) && File.Exists(assPath))
+                {
+                    _videoDisplayWindow?.HideAiCornerStatus();
+                }
+
+                // 若剛完成 AI 分析且尚未載入合唱段落，嘗試載入並顯示合唱選角列
+                TryReloadDuetSegmentsIfMissing(PlayingFilePath);
+            });
         }
 
         private void OnAiSidecarPitchCompleted(string videoPath, string? pitchPath)
@@ -141,6 +205,7 @@ namespace UltimateKtv
         private void UpdatePitchGuide(double currentPositionMs)
         {
             Volatile.Write(ref _lastPlaybackTimeMs, currentPositionMs);
+            UpdateDuetAutoSwitch(currentPositionMs);
 
             if (!_pitchTrackLoaded || _videoDisplayWindow == null) return;
 
@@ -176,6 +241,7 @@ namespace UltimateKtv
 
             if (_videoDisplayWindow != null)
             {
+                _videoDisplayWindow.HideAiCornerStatus();
                 _videoDisplayWindow.PitchGuideOverlay.IsEnabled = false;
                 _videoDisplayWindow.PitchGuideOverlay.Clear();
 
@@ -185,6 +251,7 @@ namespace UltimateKtv
                     AppLogger.Log($"[PitchGuide] Song finished score: {Math.Round(finalScore):F0} ({mode}), frames={_pitchScorer.TotalScoredFrames}");
                 }
             }
+            StopDuetForSong();
         }
 
         private void ResetMicPitchBuffer()

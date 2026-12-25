@@ -136,7 +136,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto" MinHeight="40"/>
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
@@ -182,7 +182,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto" MinHeight="40"/>
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
@@ -297,6 +297,7 @@
                                         <ComboBoxItem Content="{DynamicResource Str.Random.TaiwaneseRank}" Tag="1"/>
                                         <ComboBoxItem Content="{DynamicResource Str.Random.NewSongs}" Tag="2"/>
                                         <ComboBoxItem Content="{DynamicResource Str.Random.AllRank}" Tag="3"/>
+                                        <ComboBoxItem Content="YouTube 歌曲" Tag="4"/>
                                         <ComboBoxItem Content="{DynamicResource Str.Random.MyFavorites}" Tag="10"/>
                                     </ComboBox>
 

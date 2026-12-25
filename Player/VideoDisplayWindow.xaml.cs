@@ -152,7 +152,13 @@ namespace UltimateKtv
         private PitchGuideOverlay? _pitchGuideOverlay;
         private TvOverlayItem? _scoreSummaryOverlay;
         private TvOverlayItem? _loadingOverlay;
+        private TvOverlayItem? _aiCornerStatusOverlay;
+        private TvOverlayItem? _duetRoleBarOverlay;
         private System.Windows.Threading.DispatcherTimer? _scoreSummaryTimer;
+        private System.Windows.Threading.DispatcherTimer? _duetRoleBarTimer;
+
+        /// <summary>使用者在電視畫面點選合唱角色時觸發。</summary>
+        public event Action<DuetRoleSelection>? DuetRoleSelected;
 
         /// <summary>電視畫面的疊加層 (跑馬燈/歌詞)，座標以 VideoContainer 為準。</summary>
         public ITvOverlay TvOverlay => _tvOverlay ??= MediaHostManager.Instance.Player.CreateTvOverlay(VideoContainer);
@@ -241,6 +247,128 @@ namespace UltimateKtv
         }
 
         public void HideAiProcessingBanner() => HideLoadingBanner();
+
+        /// <summary>於電視畫面左下角顯示精簡非侵入式 AI 處理狀態徽章（例如歌詞生成中）。</summary>
+        public void ShowAiCornerStatus(string statusText)
+        {
+            if (AiCornerStatusBadge == null || AiCornerStatusText == null) return;
+
+            AiCornerStatusText.Text = statusText ?? string.Empty;
+            AiCornerStatusBadge.Visibility = Visibility.Visible;
+            AiCornerStatusBadge.UpdateLayout();
+
+            if (TvOverlay.IsComposited)
+            {
+                if (_aiCornerStatusOverlay != null)
+                {
+                    TvOverlay.Remove(_aiCornerStatusOverlay);
+                    _aiCornerStatusOverlay = null;
+                }
+                _aiCornerStatusOverlay = TvOverlay.ShowStatic(AiCornerStatusBadge, "ai-corner-status");
+            }
+        }
+
+        /// <summary>隱藏左下角 AI 狀態徽章。</summary>
+        public void HideAiCornerStatus()
+        {
+            if (_aiCornerStatusOverlay != null)
+            {
+                TvOverlay.Remove(_aiCornerStatusOverlay);
+                _aiCornerStatusOverlay = null;
+            }
+            if (AiCornerStatusBadge != null)
+            {
+                AiCornerStatusBadge.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        /// <summary>於電視畫面顯示合唱選角快捷列（預設 8 秒自動隱藏，預設全部伴唱）。</summary>
+        public void ShowDuetRoleSelector(DuetRoleSelection currentSelection = DuetRoleSelection.AllAccompaniment, int autoDismissMs = 8000)
+        {
+            if (DuetRoleBar == null) return;
+
+            HideDuetRoleSelector();
+            UpdateDuetRoleButtonStyles(currentSelection);
+
+            DuetRoleBar.Visibility = Visibility.Visible;
+            DuetRoleBar.UpdateLayout();
+
+            if (TvOverlay.IsComposited)
+            {
+                _duetRoleBarOverlay = TvOverlay.ShowStatic(DuetRoleBar, "duet-role-bar");
+            }
+
+            _duetRoleBarTimer ??= new System.Windows.Threading.DispatcherTimer();
+            _duetRoleBarTimer.Stop();
+            _duetRoleBarTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1500, autoDismissMs));
+            _duetRoleBarTimer.Tick -= DuetRoleBarTimer_Tick;
+            _duetRoleBarTimer.Tick += DuetRoleBarTimer_Tick;
+            _duetRoleBarTimer.Start();
+        }
+
+        /// <summary>隱藏合唱選角快捷列。</summary>
+        public void HideDuetRoleSelector()
+        {
+            _duetRoleBarTimer?.Stop();
+            if (_duetRoleBarOverlay != null)
+            {
+                TvOverlay.Remove(_duetRoleBarOverlay);
+                _duetRoleBarOverlay = null;
+            }
+            if (DuetRoleBar != null)
+            {
+                DuetRoleBar.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void DuetRoleBarTimer_Tick(object? sender, EventArgs e)
+        {
+            HideDuetRoleSelector();
+        }
+
+        private void UpdateDuetRoleButtonStyles(DuetRoleSelection selected)
+        {
+            var activeBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF0284C7"));
+            var activeBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF38BDF8"));
+            var inactiveBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#331E293B"));
+            var inactiveBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#6638BDF8"));
+
+            void StyleBtn(Button? btn, bool isActive)
+            {
+                if (btn == null) return;
+                btn.Background = isActive ? activeBg : inactiveBg;
+                btn.BorderBrush = isActive ? activeBorder : inactiveBorder;
+                btn.Foreground = isActive ? Brushes.White : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFE0F2FE"));
+            }
+
+            StyleBtn(DuetBtnAll, selected == DuetRoleSelection.AllAccompaniment);
+            StyleBtn(DuetBtnMale, selected == DuetRoleSelection.SingMale);
+            StyleBtn(DuetBtnFemale, selected == DuetRoleSelection.SingFemale);
+        }
+
+        private void DuetBtnAll_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            UpdateDuetRoleButtonStyles(DuetRoleSelection.AllAccompaniment);
+            DuetRoleSelected?.Invoke(DuetRoleSelection.AllAccompaniment);
+            HideDuetRoleSelector();
+        }
+
+        private void DuetBtnMale_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            UpdateDuetRoleButtonStyles(DuetRoleSelection.SingMale);
+            DuetRoleSelected?.Invoke(DuetRoleSelection.SingMale);
+            HideDuetRoleSelector();
+        }
+
+        private void DuetBtnFemale_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            UpdateDuetRoleButtonStyles(DuetRoleSelection.SingFemale);
+            DuetRoleSelected?.Invoke(DuetRoleSelection.SingFemale);
+            HideDuetRoleSelector();
+        }
 
         public void HideScoreSummary()
         {
@@ -422,7 +550,9 @@ namespace UltimateKtv
                         fe.Name == "LrcTextBlock" ||
                         fe.Name == "PitchGuideRibbon" ||
                         fe.Name == "ScoreSummaryBanner" ||
-                        fe.Name == "LoadingOverlayBanner"))
+                        fe.Name == "LoadingOverlayBanner" ||
+                        fe.Name == "AiCornerStatusBadge" ||
+                        fe.Name == "DuetRoleBar"))
                     {
                         return false;
                     }

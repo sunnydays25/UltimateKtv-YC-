@@ -114,4 +114,96 @@ public sealed class LyricsTests
         Assert.Equal(10500, parsed[1].TimeMs);
         Assert.Equal("第二句", parsed[1].Text);
     }
+
+    [Theory]
+    [InlineData("男：屋頂的微風", "male")]
+    [InlineData("男:屋頂的微風", "male")]
+    [InlineData("(男)屋頂的微風", "male")]
+    [InlineData("（男）屋頂的微風", "male")]
+    [InlineData("[男]屋頂的微風", "male")]
+    [InlineData("【男】屋頂的微風", "male")]
+    [InlineData("A：Part A", "male")]
+    [InlineData("A: Part A", "male")]
+    [InlineData("M: Male part", "male")]
+    [InlineData("女：在夢裡遇見你", "female")]
+    [InlineData("女:在夢裡遇見你", "female")]
+    [InlineData("(女)在夢裡遇見你", "female")]
+    [InlineData("（女）在夢裡遇見你", "female")]
+    [InlineData("[女]在夢裡遇見你", "female")]
+    [InlineData("【女】在夢裡遇見你", "female")]
+    [InlineData("B：Part B", "female")]
+    [InlineData("B: Part B", "female")]
+    [InlineData("F: Female part", "female")]
+    [InlineData("合：一起唱這首歌", "duet")]
+    [InlineData("合:一起唱這首歌", "duet")]
+    [InlineData("合唱：一起唱這首歌", "duet")]
+    [InlineData("合唱:一起唱這首歌", "duet")]
+    [InlineData("(合)一起唱這首歌", "duet")]
+    [InlineData("（合）一起唱這首歌", "duet")]
+    [InlineData("[合]一起唱這首歌", "duet")]
+    [InlineData("【合】一起唱這首歌", "duet")]
+    [InlineData("男女：一起唱這首歌", "duet")]
+    [InlineData("All: Sing together", "duet")]
+    [InlineData("故事的小黃花", null)]
+    public void AssGenerator_DetectDuetRole_IdentifiesAllPrefixes(string lineText, string? expectedRole)
+    {
+        Assert.Equal(expectedRole, AssGenerator.DetectDuetRole(lineText));
+    }
+
+    [Fact]
+    public void AssGenerator_BuildAssContent_AssignsDuetStylesAndColors_AndKeepsSoloUnchanged()
+    {
+        var lrcLines = new List<LrcLineEntry>
+        {
+            new(1000, "男：在屋頂唱著你的歌"),
+            new(5000, "女：在屋頂和我愛的人"),
+            new(9000, "合：讓星星點綴成最浪漫的夜晚"),
+            new(13000, "一般獨唱歌詞")
+        };
+
+        var aligned = LyricsAligner.AlignSyncedLrcWithWhisper(lrcLines, Array.Empty<WordTimestamp>(), 18000);
+        var ass = AssGenerator.BuildAssContent("屋頂", aligned, isVerified: true);
+
+        // Verify color definitions in [V4+ Styles]
+        Assert.Contains("Style: KtvTopMale,微軟正黑體,92,&H00FFCC55,", ass);
+        Assert.Contains("Style: KtvBottomMale,微軟正黑體,92,&H00FFCC55,", ass);
+        Assert.Contains("Style: KtvTopFemale,微軟正黑體,92,&H00BB77FF,", ass);
+        Assert.Contains("Style: KtvBottomFemale,微軟正黑體,92,&H00BB77FF,", ass);
+        Assert.Contains("Style: KtvTopDuet,微軟正黑體,92,&H0000D7FF,", ass);
+        Assert.Contains("Style: KtvBottomDuet,微軟正黑體,92,&H0000D7FF,", ass);
+
+        // Verify per-line style assignment (Top/Bottom alternating + role)
+        Assert.Contains(",KtvTopMale,,0,0,0,,", ass);
+        Assert.Contains(",KtvBottomFemale,,0,0,0,,", ass);
+        Assert.Contains(",KtvTopDuet,,0,0,0,,", ass);
+        Assert.Contains(",KtvBottom,,0,0,0,,", ass);
+    }
+
+    [Fact]
+    public void AssGenerator_ExtractDuetSegments_ExtractsRoleTimeline()
+    {
+        var lrcLines = new List<LrcLineEntry>
+        {
+            new(1000, "男：第一句"),
+            new(4000, "女：第二句"),
+            new(7000, "合唱：第三句"),
+            new(10000, "無標記獨唱")
+        };
+
+        var aligned = LyricsAligner.AlignSyncedLrcWithWhisper(lrcLines, Array.Empty<WordTimestamp>(), 14000);
+        var segments = AssGenerator.ExtractDuetSegments(aligned);
+
+        Assert.Equal(3, segments.Count);
+        Assert.Equal("male", segments[0].Role);
+        Assert.Equal(aligned[0].StartMs, segments[0].StartMs);
+        Assert.Equal(aligned[0].EndMs, segments[0].EndMs);
+
+        Assert.Equal("female", segments[1].Role);
+        Assert.Equal(aligned[1].StartMs, segments[1].StartMs);
+        Assert.Equal(aligned[1].EndMs, segments[1].EndMs);
+
+        Assert.Equal("duet", segments[2].Role);
+        Assert.Equal(aligned[2].StartMs, segments[2].StartMs);
+        Assert.Equal(aligned[2].EndMs, segments[2].EndMs);
+    }
 }

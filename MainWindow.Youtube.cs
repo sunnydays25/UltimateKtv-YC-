@@ -49,6 +49,17 @@ namespace UltimateKtv
             return new { count = YoutubeQueue.WaitingCount, isDownloading = YoutubeQueue.IsDownloading };
         }
 
+        internal static string FormatShortSongTitle(string? title, int maxLength = 20)
+        {
+            string cleaned = (title ?? string.Empty).Trim();
+            if (cleaned.Length == 0) return "《未命名歌曲》";
+            if (cleaned.Length > maxLength)
+            {
+                cleaned = cleaned.Substring(0, maxLength - 1) + "…";
+            }
+            return $"《{cleaned}》";
+        }
+
         private void UpdateYoutubeDownloadQueueUI()
         {
             int remaining = YoutubeQueue.WaitingCount;
@@ -56,14 +67,15 @@ namespace UltimateKtv
 
             if (YoutubeStatusText != null)
             {
+                string currentTitle = FormatShortSongTitle(YoutubeQueue.Current?.Title ?? _youtubeShownJob?.Title);
                 if (remaining > 0)
                 {
-                    YoutubeStatusText.Text = " " + Loc.T("Youtube.DownloadingRemaining", remaining);
+                    YoutubeStatusText.Text = $" ⏳ 下載中：{currentTitle}（排隊 {remaining} 首）";
                     YoutubeStatusText.Visibility = Visibility.Visible;
                 }
                 else if (IsDownloadingYoutube)
                 {
-                    YoutubeStatusText.Text = " " + Loc.T("Youtube.Downloading");
+                    YoutubeStatusText.Text = $" ⏳ 下載中：{currentTitle}";
                     YoutubeStatusText.Visibility = Visibility.Visible;
                 }
             }
@@ -113,7 +125,8 @@ namespace UltimateKtv
                     MarqueeAPI.ShowText(Loc.T("Youtube.DownloadStarted", current.Title), UltimateKtv.Enums.MarqueeDisplayDevice.ConsoleScreen);
                 if (string.IsNullOrEmpty(PlayingFilePath))
                 {
-                    _videoDisplayWindow?.ShowLoadingBanner("正在下載 YouTube 歌曲...", current.Title, 0);
+                    string shortTitle = FormatShortSongTitle(current.Title);
+                    _videoDisplayWindow?.ShowLoadingBanner($"⏳ 下載中：{shortTitle}", current.Title, 0);
                 }
                 DebugLog($"YouTube Download: Starting for {current.Title} ({current.VideoId})");
             }
@@ -124,21 +137,24 @@ namespace UltimateKtv
         {
             YoutubeDownloadPercentage = e.Percentage;
 
+            int pct = (int)Math.Round(e.Percentage);
+            string shortTitle = FormatShortSongTitle(e.Job.Title);
             string status = e.Status.Length > 0 ? e.Status : Loc.T("Youtube.DownloadingEllipsis");
-            if (e.Status.Length > 0 && YoutubeStatusText != null)
+            if (YoutubeStatusText != null)
             {
                 int remaining = YoutubeQueue.WaitingCount;
-                YoutubeStatusText.Text = remaining > 0 ? " " + Loc.T("Youtube.StatusRemaining", e.Status, remaining) : $" {e.Status}";
+                YoutubeStatusText.Text = remaining > 0
+                    ? $" ⏳ 下載中：{shortTitle} {pct}%（排隊 {remaining} 首）"
+                    : $" ⏳ 下載中：{shortTitle} {pct}%";
                 YoutubeStatusText.Visibility = Visibility.Visible;
             }
             if (string.IsNullOrEmpty(PlayingFilePath))
             {
-                int pct = (int)Math.Round(e.Percentage);
                 if (pct != _lastTvLoadingPercent || !string.Equals(status, _lastTvLoadingStatus, StringComparison.Ordinal))
                 {
                     _lastTvLoadingPercent = pct;
                     _lastTvLoadingStatus = status;
-                    _videoDisplayWindow?.ShowLoadingBanner($"正在下載 ({pct}%)", $"{e.Job.Title}\n{status}", e.Percentage);
+                    _videoDisplayWindow?.ShowLoadingBanner($"⏳ 下載中：{shortTitle} {pct}%", $"{e.Job.Title}\n{status}", e.Percentage);
                 }
             }
             HttpServer.BroadcastEvent("YoutubeProgress", new { videoId = e.Job.VideoId, percentage = e.Percentage, status });
@@ -194,9 +210,10 @@ namespace UltimateKtv
                 // - 正在播歌中：已有歌在播，可從容等背景 AI 完成（最多 3 分鐘）再排入待播清單
                 bool isCurrentlyPlaying = !string.IsNullOrEmpty(PlayingFilePath);
                 TimeSpan aiWaitTimeout = isCurrentlyPlaying ? TimeSpan.FromMinutes(3) : TimeSpan.FromSeconds(35);
+                string shortTitle = FormatShortSongTitle(song.SongName);
                 string aiProcessingStatus = isCurrentlyPlaying
-                    ? "背景 AI 處理中（歌詞與音準，不影響目前播放）..."
-                    : "AI 處理中（搜尋歌詞與分析音準，約 15 秒）...";
+                    ? $"⏳ 背景 AI 處理中：{shortTitle}（歌詞與音準，不影響目前播放）..."
+                    : $"⏳ AI 處理中：{shortTitle}（搜尋歌詞與分析音準，約 15 秒）...";
 
                 HttpServer.BroadcastEvent("YoutubeProgress", new { videoId = e.Job.VideoId, percentage = 99, status = aiProcessingStatus });
                 if (YoutubeStatusText != null)
@@ -207,7 +224,7 @@ namespace UltimateKtv
                 _isAiProcessingYoutube = true;
                 if (!isCurrentlyPlaying)
                 {
-                    _videoDisplayWindow?.ShowLoadingBanner("AI 處理中...", $"{song.SongName}\n{aiProcessingStatus}", null);
+                    _videoDisplayWindow?.ShowLoadingBanner($"⏳ AI 處理中：{shortTitle}", $"{song.SongName}\n{aiProcessingStatus}", null);
                 }
 
                 try

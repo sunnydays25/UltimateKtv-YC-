@@ -26,11 +26,81 @@ public static class AssGenerator
         Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
         Style: KtvTop,微軟正黑體,92,&H0000D7FF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,3,1,120,120,200,1
         Style: KtvBottom,微軟正黑體,92,&H0000D7FF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,3,3,120,120,95,1
+        Style: KtvTopMale,微軟正黑體,92,&H00FFCC55,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,3,1,120,120,200,1
+        Style: KtvBottomMale,微軟正黑體,92,&H00FFCC55,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,3,3,120,120,95,1
+        Style: KtvTopFemale,微軟正黑體,92,&H00BB77FF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,3,1,120,120,200,1
+        Style: KtvBottomFemale,微軟正黑體,92,&H00BB77FF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,3,3,120,120,95,1
+        Style: KtvTopDuet,微軟正黑體,92,&H0000D7FF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,3,1,120,120,200,1
+        Style: KtvBottomDuet,微軟正黑體,92,&H0000D7FF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,3,3,120,120,95,1
         Style: KtvCountdown,微軟正黑體,54,&H0000D7FF,&H0000D7FF,&H00000000,&H80000000,-1,0,0,0,100,100,8,0,1,4,2,1,120,120,305,1
 
         [Events]
         Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         """;
+
+    private static readonly string[] DuetPrefixes =
+    {
+        "合唱：", "合唱:", "男女：", "男女:", "合：", "合:", "(合)", "（合）", "[合]", "【合】", "All:"
+    };
+
+    private static readonly string[] MalePrefixes =
+    {
+        "男：", "男:", "(男)", "（男）", "[男]", "【男】", "A：", "A:", "M:"
+    };
+
+    private static readonly string[] FemalePrefixes =
+    {
+        "女：", "女:", "(女)", "（女）", "[女]", "【女】", "B：", "B:", "F:"
+    };
+
+    /// <summary>
+    /// 偵測歌詞行開頭是否帶有合唱／對唱角色標記，回傳 "male"、"female"、"duet" 或 null（一般獨唱）。
+    /// </summary>
+    public static string? DetectDuetRole(string? lineText)
+    {
+        if (string.IsNullOrWhiteSpace(lineText)) return null;
+        string trimmed = lineText.TrimStart();
+
+        foreach (var prefix in DuetPrefixes)
+        {
+            if (trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return "duet";
+        }
+        foreach (var prefix in MalePrefixes)
+        {
+            if (trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return "male";
+        }
+        foreach (var prefix in FemalePrefixes)
+        {
+            if (trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return "female";
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 從已對齊的歌詞行提取所有帶有對唱／合唱角色標記的時間軸區段。
+    /// </summary>
+    public static List<DuetSegment> ExtractDuetSegments(IReadOnlyList<AlignedLyricLine> lines)
+    {
+        var segments = new List<DuetSegment>();
+        foreach (var line in lines)
+        {
+            if (line.Words.Count == 0) continue;
+            string? role = DetectDuetRole(ConcatWords(line.Words));
+            if (role != null)
+            {
+                segments.Add(new DuetSegment
+                {
+                    StartMs = line.StartMs,
+                    EndMs = line.EndMs,
+                    Role = role
+                });
+            }
+        }
+        return segments;
+    }
 
     public static bool WriteAssIfAllowed(
         string videoPath,
@@ -63,8 +133,16 @@ public static class AssGenerator
             var line = lines[i];
             if (line.Words.Count == 0) continue;
 
-            // 奇偶行交替顯示於上方 (KtvTop) 與下方 (KtvBottom)
-            string style = (i % 2 == 0) ? "KtvTop" : "KtvBottom";
+            // 奇偶行交替顯示於上方 (KtvTop) 與下方 (KtvBottom)，若偵測到對唱／合唱角色前綴則套用對應多色樣式
+            bool isTop = (i % 2 == 0);
+            string? role = DetectDuetRole(ConcatWords(line.Words));
+            string style = role switch
+            {
+                "male" => isTop ? "KtvTopMale" : "KtvBottomMale",
+                "female" => isTop ? "KtvTopFemale" : "KtvBottomFemale",
+                "duet" => isTop ? "KtvTopDuet" : "KtvBottomDuet",
+                _ => isTop ? "KtvTop" : "KtvBottom"
+            };
 
             // 音樂一開始（0.5s）就讓第 1 句與第 2 句提前出現在畫面上待命；長間奏（>5s）提前 4 秒待命
             bool isLongIntroOrGap = (i == 0 && line.StartMs >= 4000) || (i > 0 && line.StartMs - prevLineEnd >= 5000);
@@ -132,6 +210,13 @@ public static class AssGenerator
             cs = 0;
         }
         return $"{(int)ts.TotalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}.{cs:D2}";
+    }
+
+    private static string ConcatWords(IReadOnlyList<WordTimestamp> words)
+    {
+        var sb = new StringBuilder();
+        foreach (var w in words) sb.Append(w.Text);
+        return sb.ToString();
     }
 
     private static string EscapeHeader(string text) => text.Replace('\r', ' ').Replace('\n', ' ');

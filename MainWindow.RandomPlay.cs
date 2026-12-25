@@ -59,6 +59,9 @@ namespace UltimateKtv
                 case 3: // 全部排行
                     randomSong = GetRandomSongFromRanking(null);
                     break;
+                case 4: // YouTube 歌曲
+                    randomSong = GetRandomSongFromYoutube();
+                    break;
                 case 10: // 我的最愛
                     randomSong = GetRandomSongFromFavorites(settings.RandomPlayFavoriteUser);
                     break;
@@ -74,6 +77,7 @@ namespace UltimateKtv
                     1 => Loc.T("Random.TaiwaneseRank"),
                     2 => Loc.T("Random.NewSongs"),
                     3 => Loc.T("Random.AllRank"),
+                    4 => "YouTube 歌曲",
                     10 => Loc.T("Random.MyFavorites"),
                     _ => Loc.T("Random.UnknownCategory")
                 };
@@ -87,11 +91,13 @@ namespace UltimateKtv
             {
                 SongId = randomSong.SongId,
                 SongName = randomSong.SongName,
-                SingerName = randomSong.SingerName,
+                SingerName = randomSong.IsYoutube ? string.Empty : randomSong.SingerName,
                 FilePath = randomSong.FilePath,
                 Volume = randomSong.Volume,
                 AudioTrack = randomSong.AudioTrack,
                 OrderedBy = Loc.OrderedByRandom,
+                IsYoutube = randomSong.IsYoutube,
+                Duration = randomSong.IsYoutube ? randomSong.Duration : string.Empty,
                 IsRandom = true,
                 RandomAudioChannel = settings.RandomPlayAudioChannel
             };
@@ -190,6 +196,40 @@ namespace UltimateKtv
             catch (Exception ex)
             {
                 AppLogger.LogError($"GetRandomSongFromNewSongs: Error getting random new song", ex);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Gets a random downloaded song from YoutubeSongList (verifying local file exists)
+        /// </summary>
+        private SongDisplayItem? GetRandomSongFromYoutube()
+        {
+            try
+            {
+                var history = SongDatas.GetYoutubeHistory();
+                if (history == null || history.Count == 0)
+                {
+                    DebugLog("GetRandomSongFromYoutube: No YouTube history records found");
+                    return null;
+                }
+
+                var downloadedSongs = history
+                    .Select(SongDisplayItem.FromYoutubeHistory)
+                    .Where(item => !string.IsNullOrEmpty(item.FilePath) && System.IO.File.Exists(item.FilePath))
+                    .ToList();
+
+                if (downloadedSongs.Count == 0)
+                {
+                    DebugLog("GetRandomSongFromYoutube: No downloaded YouTube media files found on disk");
+                    return null;
+                }
+
+                return PickRandomAvoidingRecent(downloadedSongs, s => s.SongId);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.LogError("GetRandomSongFromYoutube: Error getting random YouTube song", ex);
                 return null;
             }
         }

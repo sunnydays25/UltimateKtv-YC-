@@ -30,6 +30,22 @@ public sealed class AiMetadata
 
     [JsonProperty("pitchFile")]
     public string? PitchFile { get; set; }
+
+    [JsonProperty("duetSegments", NullValueHandling = NullValueHandling.Ignore)]
+    public List<DuetSegment>? DuetSegments { get; set; }
+}
+
+/// <summary>合唱／對唱角色時間軸區段（供主程式顯示演唱角色提示）。</summary>
+public class DuetSegment
+{
+    [JsonProperty("startMs")]
+    public int StartMs { get; set; }
+
+    [JsonProperty("endMs")]
+    public int EndMs { get; set; }
+
+    [JsonProperty("role")]
+    public string Role { get; set; } = ""; // "male" | "female" | "duet"
 }
 
 /// <summary>單一處理工作項目（YouTube 新歌自動進佇列，或舊歌庫手動加入）。</summary>
