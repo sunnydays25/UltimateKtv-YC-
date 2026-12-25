@@ -36,17 +36,47 @@ public static class Db
 	{
 		string baseDir = AppDomain.CurrentDomain.BaseDirectory;
 		string sqlitePath = Path.Combine(baseDir, SQLiteFileName);
-		if (File.Exists(sqlitePath))
+		string accessPath = Path.Combine(baseDir, AccessFileName);
+		if (File.Exists(sqlitePath) || !File.Exists(accessPath))
 		{
 			Kind = DbKind.SQLite;
 			FilePath = sqlitePath;
+			EnsureDefaultSqliteDatabase(sqlitePath);
 		}
 		else
 		{
 			Kind = DbKind.Access;
-			FilePath = Path.Combine(baseDir, AccessFileName);
+			FilePath = accessPath;
 			_access = new AccessDatabase(FilePath);
 		}
+	}
+
+	private static void EnsureDefaultSqliteDatabase(string sqlitePath)
+	{
+		bool isNew = !File.Exists(sqlitePath);
+		if (isNew)
+		{
+			SQLiteConnection.CreateFile(sqlitePath);
+		}
+
+		using var connection = DbHelper.SQLite.OpenConn(sqlitePath);
+		using var cmd = connection.CreateCommand();
+		cmd.CommandText = """
+			CREATE TABLE IF NOT EXISTS "ktv_Favorite" ("User_Id" TEXT, "Song_Id" TEXT, PRIMARY KEY ("User_Id", "Song_Id"));
+			CREATE TABLE IF NOT EXISTS "ktv_Langauage" ("Langauage_Id" INTEGER, "Langauage_Name" TEXT, "Langauage_KeyWord" TEXT, PRIMARY KEY ("Langauage_Id"));
+			CREATE TABLE IF NOT EXISTS "ktv_Phonetics" ("Word" TEXT, "Code" TEXT, "Spell" TEXT, "PenStyle" TEXT, "SortIdx" INTEGER, "Strokes" INTEGER);
+			CREATE TABLE IF NOT EXISTS "ktv_Remote" ("Remote_Id" INTEGER, "Remote_Subject" TEXT, "Remote_Controler" INTEGER, "Remote_Controler2" INTEGER, "Remote_Name" TEXT, PRIMARY KEY ("Remote_Id"));
+			CREATE TABLE IF NOT EXISTS "ktv_Singer" ("Singer_Id" INTEGER, "Singer_Name" TEXT, "Singer_Type" TEXT, "Singer_Spell" TEXT, "Singer_Strokes" INTEGER, "Singer_SpellNum" TEXT, "Singer_PenStyle" TEXT, PRIMARY KEY ("Singer_Id"));
+			CREATE TABLE IF NOT EXISTS "ktv_SingerName" ("SingerName_Id" INTEGER, "SingerName_Num" TEXT, "SingerName_Name" TEXT, PRIMARY KEY ("SingerName_Id", "SingerName_Num"));
+			CREATE TABLE IF NOT EXISTS "ktv_Song" ("Song_Id" TEXT, "Song_Path" TEXT, "Song_SongName" TEXT, "Song_Singer" TEXT, "Song_Spell" TEXT, "Song_WordCount" INTEGER, "Song_Volume" INTEGER, "Song_Track" INTEGER, "Song_Lang" TEXT, "Song_FileName" TEXT, "Song_PlayCount" INTEGER, "Song_PlayState" INTEGER, "Song_CreatDate" DATETIME, "Song_SingerType" INTEGER, "Song_SpellNum" TEXT, "Song_SongType" TEXT, "Song_SongStroke" INTEGER, "Song_MB" INTEGER, "Song_PenStyle" TEXT, "Song_ReplayGain" DOUBLE, PRIMARY KEY ("Song_Id"));
+			CREATE TABLE IF NOT EXISTS "ktv_Swan" ("Swan_Id" INTEGER, "Swan_Name" TEXT, PRIMARY KEY ("Swan_Id"));
+			CREATE TABLE IF NOT EXISTS "ktv_User" ("User_Id" TEXT, "User_Name" TEXT, PRIMARY KEY ("User_Id"));
+			CREATE TABLE IF NOT EXISTS "ktv_Words" ("Words_Id" INTEGER, "Words_Name" TEXT, "Words_Number" INTEGER, PRIMARY KEY ("Words_Id"));
+			CREATE TABLE IF NOT EXISTS "YoutubeFavorite" ("User_Id" TEXT, "VideoId" TEXT, "Name" TEXT, "Length" INTEGER, "CreatDate" DATETIME, PRIMARY KEY ("User_Id", "VideoId"));
+			CREATE TABLE IF NOT EXISTS "YoutubeSongList" ("Id" TEXT, "Name" TEXT, "CreatDate" DATETIME, "Url" TEXT, "Singer" TEXT, "Lang" TEXT, "PlayCount" INTEGER, "Length" INTEGER, "FileName" TEXT, "FileSize" INTEGER, "Track" INTEGER, "Volume" INTEGER, "WordCount" INTEGER, PRIMARY KEY ("Id"));
+			CREATE TABLE IF NOT EXISTS "ktv_DBVersion" ("DBVer" INTEGER);
+			""";
+		cmd.ExecuteNonQuery();
 	}
 
 	public static DataTable GetDataTable(string sql, params object?[] args)

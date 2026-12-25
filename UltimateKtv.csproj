@@ -91,9 +91,7 @@
 
 
   <ItemGroup>
-    <None Update="CrazySong.mdb">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
+    <!-- 預設改由 Db.cs 自動建立標準 SQLite CrazySong.db，不再預設複製空白 CrazySong.mdb 以免混淆 -->
     <!-- zh-TW 基準語言檔同時內嵌進程式，外部檔案遺失時仍可顯示 (Loc.LoadEmbeddedDefault) -->
     <EmbeddedResource Include="Languages\zh-TW.json" LogicalName="UltimateKtv.Languages.zh-TW.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
