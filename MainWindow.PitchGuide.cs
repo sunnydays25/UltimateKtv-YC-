@@ -60,10 +60,22 @@ namespace UltimateKtv
 
             Dispatcher.BeginInvoke(() =>
             {
-                if (!string.Equals(PlayingFilePath, videoPath, StringComparison.OrdinalIgnoreCase))
+                if (string.IsNullOrWhiteSpace(PlayingFilePath)) return;
+
+                bool isCurrentSong;
+                try
                 {
-                    return;
+                    isCurrentSong = string.Equals(
+                        Path.GetFullPath(PlayingFilePath),
+                        Path.GetFullPath(videoPath),
+                        StringComparison.OrdinalIgnoreCase);
                 }
+                catch
+                {
+                    isCurrentSong = string.Equals(PlayingFilePath, videoPath, StringComparison.OrdinalIgnoreCase);
+                }
+
+                if (!isCurrentSong) return;
 
                 TryLoadPitchTrackIntoOverlay(pitchPath);
             });
@@ -77,6 +89,7 @@ namespace UltimateKtv
             _pitchTrackLoaded = true;
             _videoDisplayWindow.PitchGuideOverlay.LoadReference(_pitchScorer.ReferenceTrack);
             _videoDisplayWindow.PitchGuideOverlay.IsEnabled = true;
+            UpdatePitchGuide(Volatile.Read(ref _lastPlaybackTimeMs));
             AppLogger.Log($"[PitchGuide] Loaded {_pitchScorer.ReferenceTrack.Count} reference frames from '{pitchPath}'");
         }
 
