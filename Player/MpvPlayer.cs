@@ -50,6 +50,11 @@ namespace UltimateKtv
         private SubtitleStyle? _appliedSubtitleStyle;
         private List<int> _audioStreams = new();
 
+        // Phase 2 AI 伴唱外掛音軌 (<song>.inst.m4a)：由 libmpv audio-add 掛載，零漂移且完整支援升降 Key
+        private string? _pendingAiAccompanimentPath;
+        private volatile int _aiAccompanimentTrackId = -1;
+        private volatile int _originalVocalTrackId = -1;
+
         // 多音軌：所有音軌一起解碼 (MediaKit 作法，見 OnPreloaded)。null = 單音軌，照一般方式用 aid 選音軌
         private const ulong HookPreloaded = 100;
         private const int MergedSampleRate = 48000;
@@ -337,6 +342,15 @@ namespace UltimateKtv
 
         public List<int> AudioStreams => _audioStreams;
 
+        /// <summary>是否已掛載同目錄的 AI 伴唱檔 (&lt;song&gt;.inst.m4a)。</summary>
+        public bool HasAiAccompaniment => _aiAccompanimentTrackId > 0;
+
+        /// <summary>AI 伴唱外掛音軌的 mpv aid；未掛載時為 -1。</summary>
+        public int AiAccompanimentTrackId => _aiAccompanimentTrackId;
+
+        public static string GetAiAccompanimentPath(string mediaPath) =>
+            System.IO.Path.ChangeExtension(mediaPath, ".inst.m4a");
+
         public int AudioTrack
         {
             get => _mergedTracks != null ? _selectedTrack : int.TryParse(GetString("aid"), out int id) ? id : 0;
@@ -363,6 +377,15 @@ namespace UltimateKtv
             {
                 if (_audioChannel == value) return;
                 _audioChannel = value;
+                // 若已掛載 AI 伴唱檔 (<song>.inst.m4a)，切換消人聲 (3) 時改切外掛伴唱音軌，切回立體聲 (0) 時還原原唱音軌
+                if (_mergedTracks == null && _aiAccompanimentTrackId > 0)
+                {
+                    int targetAid = value == 3
+                        ? _aiAccompanimentTrackId
+                        : (_originalVocalTrackId > 0 ? _originalVocalTrackId : 1);
+                    WriteGainToAf();
+                    SetProperty("aid", targetAid.ToString(CultureInfo.InvariantCulture));
+                }
                 ApplyAudioFilters();
             }
         }
@@ -549,6 +572,15 @@ namespace UltimateKtv
             Interlocked.Exchange(ref _durationTicks, 0);
             string target = _source.IsFile ? _source.LocalPath : _source.AbsoluteUri;
             _currentTarget = target;
+            _aiAccompanimentTrackId = -1;
+            _originalVocalTrackId = -1;
+            _pendingAiAccompanimentPath = null;
+            if (_source.IsFile)
+            {
+                string instPath = GetAiAccompanimentPath(target);
+                if (System.IO.File.Exists(instPath))
+                    _pendingAiAccompanimentPath = instPath;
+            }
             if (_previewEnabled) _preview?.Load(target, paused: true);
             SetProperty("display-fps-override", "0"); // 暫停中換歌：取消 Pause() 的設定
             // 先暫停載入：等 MediaOpened 處理完音軌/聲道/音量後才開始播放，避免開頭漏出錯誤聲道
@@ -671,6 +703,7 @@ namespace UltimateKtv
 
                 case MpvNative.EVENT_FILE_LOADED:
                     if (GetString("path") == IdleSource) break; // 閒置黑畫面不是歌曲
+                    AttachAiAccompanimentIfPresent();
                     RefreshTracks();
                     _dispatcher.InvokeAsync(() =>
                     {
@@ -770,19 +803,38 @@ namespace UltimateKtv
             MediaFailed?.Invoke(this, new PlayerFailedEventArgs(message, new Exception(message)));
         }
 
+        private void AttachAiAccompanimentIfPresent()
+        {
+            string? instPath = _pendingAiAccompanimentPath;
+            if (_mergedTracks != null || string.IsNullOrEmpty(instPath)) return;
+            int err = Command("audio-add", instPath, "auto", "AI Accompaniment");
+            if (err >= 0)
+                AppLogger.Log($"[mpv] attached AI accompaniment track: {instPath}");
+        }
+
         private void RefreshTracks()
         {
             var audio = new List<int>();
             bool hasVideo = false;
             bool embeddedSubtitle = false;
             string? subtitleLog = null;
+            int aiTrackId = -1;
+            int origVocalTrackId = -1;
             int count = int.TryParse(GetString("track-list/count"), out int c) ? c : 0;
             for (int i = 0; i < count; i++)
             {
                 string? type = GetString($"track-list/{i}/type");
                 if (type == "audio")
                 {
-                    if (int.TryParse(GetString($"track-list/{i}/id"), out int id)) audio.Add(id);
+                    if (int.TryParse(GetString($"track-list/{i}/id"), out int id))
+                    {
+                        audio.Add(id);
+                        bool external = GetString($"track-list/{i}/external") == "yes";
+                        if (external && !string.IsNullOrEmpty(_pendingAiAccompanimentPath))
+                            aiTrackId = id;
+                        else if (!external && origVocalTrackId < 0)
+                            origVocalTrackId = id;
+                    }
                 }
                 else if (type == "video" && GetString($"track-list/{i}/albumart") != "yes")
                 {
@@ -797,6 +849,8 @@ namespace UltimateKtv
                                    $"{(external ? " external" : "")}{(GetString($"track-list/{i}/default") == "yes" ? " default" : "")}{(selected ? " selected" : "")}]";
                 }
             }
+            _aiAccompanimentTrackId = aiTrackId;
+            _originalVocalTrackId = origVocalTrackId;
             _audioStreams = audio;
             _hasVideo = hasVideo;
             _hasEmbeddedSubtitle = embeddedSubtitle;
@@ -1208,7 +1262,11 @@ namespace UltimateKtv
             {
                 case 1: filters.Add("lavfi=[pan=stereo|c0=c0|c1=c0]"); break;          // 左聲道
                 case 2: filters.Add("lavfi=[pan=stereo|c0=c1|c1=c1]"); break;          // 右聲道
-                case 3: filters.Add(VocalRemovalFilter); break;                        // 消人聲 (分頻 L−R)
+                case 3:
+                    // 已掛載 AI 伴唱外掛音軌時直接播該音軌，不疊加即時分頻消人聲濾鏡
+                    if (_aiAccompanimentTrackId <= 0 || _mergedTracks != null)
+                        filters.Add(VocalRemovalFilter);
+                    break;
             }
 
             filters.Add("@" + GainFilterLabel + ":lavfi=[volume=" + GainFactorText() + ":precision=float]");

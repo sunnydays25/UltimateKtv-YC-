@@ -16,6 +16,8 @@
     <!-- Whisper.net 提供 MIT 授權的 whisper.cpp .NET 綁定，支援 CPU / Vulkan / CUDA 自動降級 -->
     <PackageReference Include="Whisper.net" Version="1.9.6" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
+    <!-- ONNX Runtime DirectML 供 HT-Demucs 人聲分離使用，無 GPU 時自動降級 CPU -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.20.1" />
   </ItemGroup>
 
 </Project>

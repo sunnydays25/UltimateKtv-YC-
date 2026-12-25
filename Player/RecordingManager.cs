@@ -35,6 +35,11 @@ namespace UltimateKtv
         private int _activeOperations = 0;
         private readonly ManualResetEventSlim _allStoppedEvent = new ManualResetEventSlim(true);
 
+        /// <summary>
+        /// 可選的即時麥克風 PCM 回呼（供音準偵測/評分訂閱）；未訂閱時零額外開銷。
+        /// </summary>
+        public event Action<byte[], int, WaveFormat>? MicAudioCaptured;
+
         private RecordingManager()
         {
         }
@@ -131,7 +136,8 @@ namespace UltimateKtv
                     string micPath = Path.ChangeExtension(mp3Path, ".mic.wav");
                     string loopbackPath = Path.ChangeExtension(mp3Path, ".loopback.wav");
 
-                    var newSession = new RecordingSession(mp3Path, micPath, loopbackPath, GetLoopbackDevice);
+                    var newSession = new RecordingSession(mp3Path, micPath, loopbackPath, GetLoopbackDevice,
+                        (buf, bytes, fmt) => MicAudioCaptured?.Invoke(buf, bytes, fmt));
 
                     if (newSession.Start(settings))
                     {
@@ -424,6 +430,7 @@ namespace UltimateKtv
         {
             private readonly object _sessionLock = new object();
             private readonly Func<string, MMDevice?> _getLoopbackDeviceFunc;
+            private readonly Action<byte[], int, WaveFormat>? _onMicAudio;
 
             private WaveInEvent? _waveSource;
             private WaveFileWriter? _waveWriter;
@@ -440,12 +447,13 @@ namespace UltimateKtv
             public string MicPath { get; }
             public string LoopbackPath { get; }
 
-            public RecordingSession(string mp3Path, string micPath, string loopbackPath, Func<string, MMDevice?> getLoopbackDeviceFunc)
+            public RecordingSession(string mp3Path, string micPath, string loopbackPath, Func<string, MMDevice?> getLoopbackDeviceFunc, Action<byte[], int, WaveFormat>? onMicAudio = null)
             {
                 Mp3Path = mp3Path;
                 MicPath = micPath;
                 LoopbackPath = loopbackPath;
                 _getLoopbackDeviceFunc = getLoopbackDeviceFunc;
+                _onMicAudio = onMicAudio;
             }
 
             public bool IsPaused
@@ -506,6 +514,11 @@ namespace UltimateKtv
                                         try { _waveWriter.Write(e.Buffer, 0, e.BytesRecorded); }
                                         catch (Exception ex) { AppLogger.LogError("[Recording] Error writing mic data", ex); }
                                     }
+                                }
+                                if (e.BytesRecorded > 0 && _onMicAudio != null && _waveSource != null)
+                                {
+                                    try { _onMicAudio(e.Buffer, e.BytesRecorded, _waveSource.WaveFormat); }
+                                    catch { }
                                 }
                             };
 

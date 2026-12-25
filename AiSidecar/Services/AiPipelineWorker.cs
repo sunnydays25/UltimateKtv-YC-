@@ -21,6 +21,7 @@ public sealed class AiPipelineWorker : IDisposable
     private readonly ConcurrentQueue<AiJobRequest> _queue = new();
     private readonly SemaphoreSlim _signal = new(0);
     private readonly LrclibClient _lrclib = new();
+    private readonly WhisperTranscriber _whisper;
     private readonly HardwareProfile _hardware;
     private readonly string _ffmpegPath;
 
@@ -28,6 +29,7 @@ public sealed class AiPipelineWorker : IDisposable
     {
         _ffmpegPath = ffmpegPath;
         _hardware = hardware ?? DetectHardware();
+        _whisper = new WhisperTranscriber(_ffmpegPath, _hardware);
     }
 
     public void Enqueue(AiJobRequest request)
@@ -47,7 +49,15 @@ public sealed class AiPipelineWorker : IDisposable
             {
                 reportJsonEvent(JsonConvert.SerializeObject(new { type = "started", videoPath = job.VideoPath, title = job.Title }));
                 var meta = await ProcessJobAsync(job, ct);
-                reportJsonEvent(JsonConvert.SerializeObject(new { type = "completed", videoPath = job.VideoPath, metadata = meta }));
+                string assPath = Path.ChangeExtension(job.VideoPath, ".ass");
+                reportJsonEvent(JsonConvert.SerializeObject(new
+                {
+                    type = "completed",
+                    videoPath = job.VideoPath,
+                    assPath = File.Exists(assPath) ? assPath : null,
+                    lyricsGenerated = meta.LyricsSource is "lrclib_aligned" or "whisper_only",
+                    metadata = meta
+                }));
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -67,6 +77,7 @@ public sealed class AiPipelineWorker : IDisposable
 
         if (job.GenerateLyrics)
         {
+            // Priority 1: 既有 .ass 預設保護不覆蓋
             if (!job.ForceOverwriteAss && File.Exists(assPath))
             {
                 meta.LyricsSource = "existing_ass";
@@ -74,22 +85,57 @@ public sealed class AiPipelineWorker : IDisposable
             }
             else
             {
-                var lrc = await _lrclib.SearchAsync(job.Title, job.Artist, job.DurationSeconds, ct);
-                // TODO (Phase 1 實測階段)：
-                // 1. 呼叫 Extract16kMonoWavAsync(_ffmpegPath, job.VideoPath, tempWav, ct)
-                // 2. 透過 Whisper.net 取得逐字 WordTimestamp
-                // 3. 經 OpenCCNET (s2twp) 轉繁體後呼叫 LyricsAligner.AlignSyncedLrcWithWhisper
+                LrclibResult? lrc = null;
+                try
+                {
+                    lrc = await _lrclib.SearchAsync(job.Title, job.Artist, job.DurationSeconds, ct);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"[AiPipelineWorker] LRCLIB lookup failed for '{job.Title}': {ex.Message}");
+                }
+
+                // 透過 Whisper.net 取得逐字時間戳（離線或失敗時安全回傳 null）
+                var whisperResult = await _whisper.TranscribeAsync(job.VideoPath, ct);
+                if (whisperResult is not null)
+                {
+                    meta.WhisperModel = whisperResult.ModelName;
+                }
+
+                int durationMs = (int)((job.DurationSeconds ?? 240) * 1000);
+
+                // Priority 2: LRCLIB 同步歌詞（轉繁體）+ Whisper 逐字時間戳對齊
                 if (lrc is { SyncedLines.Count: > 0 })
                 {
-                    int durationMs = (int)((job.DurationSeconds ?? 240) * 1000);
                     var traditionalLines = lrc.SyncedLines
                         .Select(x => new LrcLineEntry(x.TimeMs, ToTraditionalChinese(x.Text)))
                         .ToList();
-                    var aligned = LyricsAligner.AlignSyncedLrcWithWhisper(traditionalLines, Array.Empty<WordTimestamp>(), durationMs);
+                    var whisperWords = whisperResult?.Words ?? Array.Empty<WordTimestamp>();
+                    var aligned = LyricsAligner.AlignSyncedLrcWithWhisper(traditionalLines, whisperWords, durationMs);
                     if (AssGenerator.WriteAssIfAllowed(job.VideoPath, job.Title, aligned, isVerified: true, job.ForceOverwriteAss, out _))
                     {
                         meta.LyricsSource = "lrclib_aligned";
                         meta.LyricsVerified = true;
+                    }
+                }
+                // Priority 3: LRCLIB 無結果時改採 Whisper-only 降級（轉繁體並標記 unverified）
+                else if (whisperResult is { Segments.Count: > 0 })
+                {
+                    var traditionalSegments = whisperResult.Segments
+                        .Select(x => new LrcLineEntry(x.TimeMs, ToTraditionalChinese(x.Text)))
+                        .ToList();
+                    var traditionalWords = whisperResult.Words
+                        .Select(w => new WordTimestamp(ToTraditionalChinese(w.Text), w.StartMs, w.EndMs))
+                        .ToList();
+                    var aligned = LyricsAligner.AlignSyncedLrcWithWhisper(traditionalSegments, traditionalWords, durationMs);
+                    if (AssGenerator.WriteAssIfAllowed(job.VideoPath, job.Title, aligned, isVerified: false, job.ForceOverwriteAss, out _))
+                    {
+                        meta.LyricsSource = "whisper_only";
+                        meta.LyricsVerified = false;
                     }
                 }
             }
@@ -158,5 +204,6 @@ public sealed class AiPipelineWorker : IDisposable
     {
         _signal.Dispose();
         _lrclib.Dispose();
+        _whisper.Dispose();
     }
 }

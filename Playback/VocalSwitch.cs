@@ -11,6 +11,8 @@ namespace UltimateKtv.Playback
         IReadOnlyList<int> Streams { get; }
         int Track { get; set; }
         AudioChannel Channel { get; set; }
+        /// <summary>AI 伴唱外掛音軌 (&lt;song&gt;.inst.m4a) 的音軌編號；無外掛時為 -1。</summary>
+        int AiAccompanimentTrack => -1;
     }
 
     /// <summary>人聲/伴唱按鈕應顯示的狀態。</summary>
@@ -82,6 +84,10 @@ namespace UltimateKtv.Playback
             {
                 // 新式定義且只有 1~2 個音軌時，Song_Track 記的是人聲位置
                 MusicTrack = legacyDefinition || StreamCount >= 3 ? dbTrack : (dbTrack == 1 ? 2 : 1);
+            }
+            else if (!isYoutube && _audio.AiAccompanimentTrack > 0)
+            {
+                MusicTrack = _audio.AiAccompanimentTrack;
             }
             else
             {

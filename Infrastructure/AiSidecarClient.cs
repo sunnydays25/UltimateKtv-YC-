@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace UltimateKtv.Infrastructure
 {
@@ -13,6 +14,9 @@ namespace UltimateKtv.Infrastructure
     public sealed class AiSidecarClient : IDisposable
     {
         public static AiSidecarClient Instance { get; } = new();
+
+        /// <summary>當歌曲 AI 處理完成時觸發 (videoPath, assPath?)，供主程式於下次播放或即時重載字幕。</summary>
+        public event Action<string, string?>? SongCompleted;
 
         private readonly object _gate = new();
         private Process? _process;
@@ -91,6 +95,7 @@ namespace UltimateKtv.Infrastructure
                 if (!string.IsNullOrWhiteSpace(e.Data))
                 {
                     AppLogger.LogInfo($"[AiSidecar] {e.Data}");
+                    HandleSidecarEvent(e.Data);
                 }
             };
             _process.ErrorDataReceived += (_, e) =>
@@ -103,6 +108,34 @@ namespace UltimateKtv.Infrastructure
             _process.BeginOutputReadLine();
             _process.BeginErrorReadLine();
             return true;
+        }
+
+        private void HandleSidecarEvent(string jsonLine)
+        {
+            try
+            {
+                var obj = JObject.Parse(jsonLine);
+                if (!string.Equals(obj["type"]?.ToString(), "completed", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                string? videoPath = obj["videoPath"]?.ToString();
+                string? assPath = obj["assPath"]?.ToString();
+                bool lyricsGenerated = obj["lyricsGenerated"]?.Value<bool>() ?? false;
+                if (!string.IsNullOrWhiteSpace(videoPath))
+                {
+                    if (lyricsGenerated && !string.IsNullOrWhiteSpace(assPath))
+                    {
+                        AppLogger.LogInfo($"[AiSidecar] Lyrics ready for reload/next play: video='{videoPath}', ass='{assPath}'");
+                    }
+                    SongCompleted?.Invoke(videoPath, assPath);
+                }
+            }
+            catch
+            {
+                // 非預期 JSON 格式靜默忽略，不影響主程式
+            }
         }
 
         public void Dispose()

@@ -25,6 +25,10 @@ jobs:
           ./Tools/Get-Libmpv.ps1 -Arch x64 -CodecDir Codec
           if (-not (Test-Path Codec/libmpv-2.dll)) { throw 'x64 libmpv download failed' }
 
+      - name: Run AI Unit Tests
+        shell: pwsh
+        run: dotnet test Tests/UltimateKtv.AiTests/UltimateKtv.AiTests.csproj -c Release --nologo -v normal
+
       - name: Publish UltimateKtv (x64)
         shell: pwsh
         run: dotnet publish UltimateKtv.csproj -p:PublishProfile=FolderProfile --nologo -v minimal
