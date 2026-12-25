@@ -245,7 +245,8 @@ namespace UltimateKtv
             if (_score != null)
             {
                 string modeTag = _score.Mode == PitchScoringMode.Fun ? "歡唱" : "練歌";
-                string text = _score.ScoredFrames > 0 ? $"{modeTag}  {_score.CurrentScore:F0} 分" : $"{modeTag}  --";
+                bool hasSinging = _score.PitchAccuracyPercent > 0.0 || _score.TimingAccuracyPercent > 0.0;
+                string text = hasSinging ? $"{modeTag}  {_score.CurrentScore:F0} 分" : $"{modeTag}  --";
                 var ft = new FormattedText(
                     text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
                     ScoreTypeface, 18.0, Brushes.White, dpi);
