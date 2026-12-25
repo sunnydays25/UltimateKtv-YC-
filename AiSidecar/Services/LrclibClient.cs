@@ -49,6 +49,21 @@ public sealed partial class LrclibClient : IDisposable
     {
         var cleanTitle = CleanSearchTitle(title);
         var query = string.IsNullOrWhiteSpace(artist) ? cleanTitle : $"{artist} {cleanTitle}";
+        var result = await QueryLrclibAsync(query, title, artist, durationSeconds, ct);
+        if (result is not null) return result;
+
+        // 保底：若標題中英/拼音混雜（如「費玉清 Fei Yu-Ching 一翦梅 Yi Jian Mei」），只萃取中文詞彙重查一次
+        var cjkOnly = string.Join(" ", Regex.Matches(cleanTitle, @"[\u4E00-\u9FFF]+").Select(m => m.Value)).Trim();
+        if (!string.IsNullOrWhiteSpace(cjkOnly) && !string.Equals(cjkOnly, cleanTitle, StringComparison.Ordinal))
+        {
+            return await QueryLrclibAsync(cjkOnly, title, artist, durationSeconds, ct);
+        }
+
+        return null;
+    }
+
+    private async Task<LrclibResult?> QueryLrclibAsync(string query, string title, string? artist, double? durationSeconds, CancellationToken ct)
+    {
         var url = $"https://lrclib.net/api/search?q={Uri.EscapeDataString(query)}";
 
         using var resp = await _http.GetAsync(url, ct);

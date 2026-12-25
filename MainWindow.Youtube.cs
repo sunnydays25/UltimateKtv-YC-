@@ -170,7 +170,7 @@ namespace UltimateKtv
                 var ordered = song.Clone();
                 ordered.Duration = YoutubeDuration.Format(lengthSeconds);
 
-                // MicNook 風格匯入體驗：點播前先等待 AI Sidecar 完成歌詞 (.ass) 與音準 (.pitch)（最長 45s）
+                // MicNook 風格匯入體驗：點播前真正等待 AI Sidecar 完成歌詞 (.ass) 與音準 (.pitch) 才開播
                 const string aiProcessingStatus = "AI 處理中（歌詞與音準）...";
                 HttpServer.BroadcastEvent("YoutubeProgress", new { videoId = e.Job.VideoId, percentage = 99, status = aiProcessingStatus });
                 if (YoutubeStatusText != null)
@@ -179,12 +179,24 @@ namespace UltimateKtv
                     YoutubeStatusText.Visibility = Visibility.Visible;
                 }
 
-                await Infrastructure.AiSidecarClient.Instance.EnqueueAndWaitAsync(
-                    e.Job.FilePath,
-                    song.SongName,
-                    null,
-                    lengthSeconds > 0 ? lengthSeconds : null,
-                    Infrastructure.AiSidecarClient.DefaultWaitTimeout);
+                try
+                {
+                    await Infrastructure.AiSidecarClient.Instance.EnqueueAndWaitAsync(
+                        e.Job.FilePath,
+                        song.SongName,
+                        null,
+                        lengthSeconds > 0 ? lengthSeconds : null,
+                        TimeSpan.FromMinutes(5));
+                }
+                finally
+                {
+                    if (YoutubeStatusText != null)
+                    {
+                        YoutubeStatusText.Text = string.Empty;
+                        YoutubeStatusText.Visibility = Visibility.Collapsed;
+                    }
+                    UpdateYoutubeDownloadQueueUI();
+                }
 
                 _ = OrderSongAsync(ordered, OrderSource.YouTube, insertFirst: e.Job.InsertFirst,
                     origin: TakeYoutubeOrderOrigin(e.Job.VideoId));
