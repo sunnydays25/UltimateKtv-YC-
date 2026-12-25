@@ -361,7 +361,7 @@ namespace UltimateKtv
             {
                 var queuedMatches = _playback.Snapshot.Where(q => MatchesSong(q.SongId, q.FilePath)).ToList();
                 foreach (var q in queuedMatches)
-                    RemoveSongFromList(q.Id, OrderSource.Touch);
+                    RemoveSongFromList(q.Id, OrderSource.User);
             }
 
             AppLogger.Log($"User action: Delete YouTube history '{songItem.SongName}' (Id={songItem.SongId}, YoutubeId={songItem.YoutubeId}, isPlaying={isCurrentlyPlaying})");
