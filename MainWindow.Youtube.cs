@@ -170,15 +170,24 @@ namespace UltimateKtv
                 var ordered = song.Clone();
                 ordered.Duration = YoutubeDuration.Format(lengthSeconds);
 
-                _ = OrderSongAsync(ordered, OrderSource.YouTube, insertFirst: e.Job.InsertFirst,
-                    origin: TakeYoutubeOrderOrigin(e.Job.VideoId));
+                // MicNook 風格匯入體驗：點播前先等待 AI Sidecar 完成歌詞 (.ass) 與音準 (.pitch)（最長 45s）
+                const string aiProcessingStatus = "AI 處理中（歌詞與音準）...";
+                HttpServer.BroadcastEvent("YoutubeProgress", new { videoId = e.Job.VideoId, percentage = 99, status = aiProcessingStatus });
+                if (YoutubeStatusText != null)
+                {
+                    YoutubeStatusText.Text = $" {aiProcessingStatus}";
+                    YoutubeStatusText.Visibility = Visibility.Visible;
+                }
 
-                // 背景觸發 AI Sidecar 產出逐字 KTV 歌詞 (.ass)，不影響點歌流程
-                Infrastructure.AiSidecarClient.Instance.EnqueueSong(
+                await Infrastructure.AiSidecarClient.Instance.EnqueueAndWaitAsync(
                     e.Job.FilePath,
                     song.SongName,
                     null,
-                    lengthSeconds > 0 ? lengthSeconds : null);
+                    lengthSeconds > 0 ? lengthSeconds : null,
+                    Infrastructure.AiSidecarClient.DefaultWaitTimeout);
+
+                _ = OrderSongAsync(ordered, OrderSource.YouTube, insertFirst: e.Job.InsertFirst,
+                    origin: TakeYoutubeOrderOrigin(e.Job.VideoId));
 
                 if (!e.WasCached && _currentQuickMethod == QuickMethod.YoutubeHistory)
                 {

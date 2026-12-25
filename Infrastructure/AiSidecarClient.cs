@@ -1,18 +1,30 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace UltimateKtv.Infrastructure
 {
+    public sealed record AiSongReadyResult(
+        string VideoPath,
+        string? AssPath,
+        string? PitchPath,
+        bool Completed,
+        bool TimedOut);
+
     /// <summary>
     /// 主程式與 UltimateKtv.AiSidecar.exe 的輕量級橋接器。
     /// 採延遲啟動、單一背景進程、stdin JSON-Lines 通訊；任何失敗皆靜默紀錄，絕不影響點歌主流程。
     /// </summary>
     public sealed class AiSidecarClient : IDisposable
     {
+        public static readonly TimeSpan DefaultWaitTimeout = TimeSpan.FromSeconds(45);
+
         public static AiSidecarClient Instance { get; } = new();
 
         /// <summary>當歌曲 AI 處理完成時觸發 (videoPath, assPath?)，供主程式於下次播放或即時重載字幕。</summary>
@@ -22,11 +34,126 @@ namespace UltimateKtv.Infrastructure
         public event Action<string, string?>? PitchCompleted;
 
         private readonly object _gate = new();
-        private readonly System.Collections.Generic.HashSet<string> _enqueuedPaths = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _enqueuedPaths = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<TaskCompletionSource<AiSongReadyResult>>> _waiters = new(StringComparer.OrdinalIgnoreCase);
         private Process? _process;
         private StreamWriter? _stdin;
 
         private AiSidecarClient() { }
+
+        public async Task<AiSongReadyResult> EnqueueAndWaitAsync(
+            string videoPath,
+            string title,
+            string? artist = null,
+            double? durationSeconds = null,
+            TimeSpan? timeout = null)
+        {
+            if (string.IsNullOrWhiteSpace(videoPath) || !File.Exists(videoPath))
+            {
+                return new AiSongReadyResult(videoPath ?? string.Empty, null, null, false, false);
+            }
+
+            string assPath = Path.ChangeExtension(videoPath, ".ass");
+            string pitchPath = Path.ChangeExtension(videoPath, ".pitch");
+            string metaPath = Path.ChangeExtension(videoPath, ".ai.json");
+            if (File.Exists(metaPath))
+            {
+                return new AiSongReadyResult(
+                    videoPath,
+                    File.Exists(assPath) ? assPath : null,
+                    File.Exists(pitchPath) ? pitchPath : null,
+                    Completed: true,
+                    TimedOut: false);
+            }
+
+            TaskCompletionSource<AiSongReadyResult> tcs;
+            bool enqueuedOrAlreadyPending = false;
+            try
+            {
+                lock (_gate)
+                {
+                    tcs = new TaskCompletionSource<AiSongReadyResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    if (!_waiters.TryGetValue(videoPath, out var list))
+                    {
+                        list = new List<TaskCompletionSource<AiSongReadyResult>>();
+                        _waiters[videoPath] = list;
+                    }
+                    list.Add(tcs);
+
+                    if (_enqueuedPaths.Add(videoPath))
+                    {
+                        if (!EnsureStartedLocked())
+                        {
+                            _enqueuedPaths.Remove(videoPath);
+                            list.Remove(tcs);
+                            if (list.Count == 0) _waiters.Remove(videoPath);
+                            return new AiSongReadyResult(
+                                videoPath,
+                                File.Exists(assPath) ? assPath : null,
+                                File.Exists(pitchPath) ? pitchPath : null,
+                                Completed: false,
+                                TimedOut: false);
+                        }
+
+                        var payload = JsonConvert.SerializeObject(new
+                        {
+                            VideoPath = videoPath,
+                            Title = title,
+                            Artist = artist,
+                            DurationSeconds = durationSeconds,
+                            GenerateLyrics = true,
+                            GenerateAccompaniment = false,
+                            GeneratePitch = true,
+                            ForceOverwriteAss = false
+                        });
+
+                        _stdin?.WriteLine(payload);
+                        _stdin?.Flush();
+                    }
+                    enqueuedOrAlreadyPending = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.LogError($"AiSidecarClient: failed to enqueue '{title}'", ex);
+                return new AiSongReadyResult(
+                    videoPath,
+                    File.Exists(assPath) ? assPath : null,
+                    File.Exists(pitchPath) ? pitchPath : null,
+                    Completed: false,
+                    TimedOut: false);
+            }
+
+            if (!enqueuedOrAlreadyPending)
+            {
+                return new AiSongReadyResult(videoPath, null, null, false, false);
+            }
+
+            var waitTimeout = timeout ?? DefaultWaitTimeout;
+            using var cts = new CancellationTokenSource(waitTimeout);
+            var completedTask = await Task.WhenAny(tcs.Task, Task.Delay(Timeout.Infinite, cts.Token)).ConfigureAwait(false);
+            if (completedTask == tcs.Task)
+            {
+                return await tcs.Task.ConfigureAwait(false);
+            }
+
+            lock (_gate)
+            {
+                if (_waiters.TryGetValue(videoPath, out var list))
+                {
+                    list.Remove(tcs);
+                    if (list.Count == 0) _waiters.Remove(videoPath);
+                }
+            }
+
+            AppLogger.LogInfo($"[AiSidecar] EnqueueAndWaitAsync timed out after {waitTimeout.TotalSeconds:F0}s for '{title}'; proceeding with playback.");
+            return new AiSongReadyResult(
+                videoPath,
+                File.Exists(assPath) ? assPath : null,
+                File.Exists(pitchPath) ? pitchPath : null,
+                Completed: false,
+                TimedOut: true);
+        }
 
         public void EnqueueSong(string videoPath, string title, string? artist = null, double? durationSeconds = null)
         {
@@ -124,18 +251,15 @@ namespace UltimateKtv.Infrastructure
             try
             {
                 var obj = JObject.Parse(jsonLine);
-                if (!string.Equals(obj["type"]?.ToString(), "completed", StringComparison.OrdinalIgnoreCase))
-                {
-                    return;
-                }
-
+                string? type = obj["type"]?.ToString();
                 string? videoPath = obj["videoPath"]?.ToString();
-                string? assPath = obj["assPath"]?.ToString();
-                string? pitchPath = obj["pitchPath"]?.ToString();
-                bool lyricsGenerated = obj["lyricsGenerated"]?.Value<bool>() ?? false;
-                if (!string.IsNullOrWhiteSpace(videoPath))
+                if (string.IsNullOrWhiteSpace(videoPath)) return;
+
+                if (string.Equals(type, "completed", StringComparison.OrdinalIgnoreCase))
                 {
-                    lock (_gate) { _enqueuedPaths.Remove(videoPath); }
+                    string? assPath = obj["assPath"]?.ToString();
+                    string? pitchPath = obj["pitchPath"]?.ToString();
+                    bool lyricsGenerated = obj["lyricsGenerated"]?.Value<bool>() ?? false;
                     if (lyricsGenerated && !string.IsNullOrWhiteSpace(assPath))
                     {
                         AppLogger.LogInfo($"[AiSidecar] Lyrics ready for reload/next play: video='{videoPath}', ass='{assPath}'");
@@ -146,6 +270,38 @@ namespace UltimateKtv.Infrastructure
                     {
                         AppLogger.LogInfo($"[AiSidecar] Pitch track ready: video='{videoPath}', pitch='{pitchPath}'");
                         PitchCompleted?.Invoke(videoPath, pitchPath);
+                    }
+                }
+                else if (string.Equals(type, "job_done", StringComparison.OrdinalIgnoreCase)
+                      || string.Equals(type, "failed", StringComparison.OrdinalIgnoreCase))
+                {
+                    string? assPath = obj["assPath"]?.ToString();
+                    string? pitchPath = obj["pitchPath"]?.ToString();
+                    bool completed = string.Equals(type, "job_done", StringComparison.OrdinalIgnoreCase);
+
+                    List<TaskCompletionSource<AiSongReadyResult>>? waiters = null;
+                    lock (_gate)
+                    {
+                        _enqueuedPaths.Remove(videoPath);
+                        if (_waiters.TryGetValue(videoPath, out var list))
+                        {
+                            waiters = list;
+                            _waiters.Remove(videoPath);
+                        }
+                    }
+
+                    if (waiters is not null)
+                    {
+                        var result = new AiSongReadyResult(
+                            videoPath,
+                            !string.IsNullOrWhiteSpace(assPath) && File.Exists(assPath) ? assPath : null,
+                            !string.IsNullOrWhiteSpace(pitchPath) && File.Exists(pitchPath) ? pitchPath : null,
+                            Completed: completed,
+                            TimedOut: false);
+                        foreach (var tcs in waiters)
+                        {
+                            tcs.TrySetResult(result);
+                        }
                     }
                 }
             }

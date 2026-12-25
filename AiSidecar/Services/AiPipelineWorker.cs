@@ -220,6 +220,17 @@ public sealed class AiPipelineWorker : IDisposable
             }));
         }
 
+        reportJsonEvent(JsonConvert.SerializeObject(new
+        {
+            type = "job_done",
+            videoPath = job.VideoPath,
+            assPath = File.Exists(assPath) ? assPath : null,
+            pitchPath = File.Exists(pitchPath) ? pitchPath : null,
+            lyricsGenerated = meta.LyricsSource is "lrclib_aligned" or "whisper_only",
+            pitchGenerated = File.Exists(pitchPath),
+            metadata = meta
+        }));
+
         return meta;
     }
 
