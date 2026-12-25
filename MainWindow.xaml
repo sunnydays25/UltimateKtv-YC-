@@ -884,7 +884,7 @@
         <DataGridLength x:Key="LanguageSongNameColumnWidth">780</DataGridLength>
         <DataGridLength x:Key="SongLanguageColumnWidth">120</DataGridLength>
         <DataGridLength x:Key="SongActionsColumnWidth">230</DataGridLength>
-        <DataGridLength x:Key="YoutubeHistoryActionsColumnWidth">318</DataGridLength>
+        <DataGridLength x:Key="YoutubeHistoryActionsColumnWidth">410</DataGridLength>
 
         <!-- 歌名文字 (非國語顯示淺藍色) -->
         <Style x:Key="SongListNameCellTextStyle" TargetType="TextBlock">

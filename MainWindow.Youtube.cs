@@ -446,8 +446,9 @@ namespace UltimateKtv
             var dialog = new Window
             {
                 Title = title,
-                Width = 460,
-                Height = 190,
+                Width = 560,
+                MinWidth = 520,
+                Height = 220,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Owner = this,
                 ResizeMode = ResizeMode.NoResize,
@@ -455,7 +456,7 @@ namespace UltimateKtv
                 Background = System.Windows.Media.Brushes.White
             };
 
-            var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(18) };
+            var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(20) };
             panel.Children.Add(new System.Windows.Controls.TextBlock
             {
                 Text = prompt,
@@ -467,8 +468,11 @@ namespace UltimateKtv
             {
                 Text = defaultValue ?? string.Empty,
                 FontSize = 15,
-                Padding = new Thickness(6, 4, 6, 4),
-                Margin = new Thickness(0, 0, 0, 14)
+                Height = 36,
+                Padding = new Thickness(8, 6, 8, 6),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                HorizontalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto,
+                Margin = new Thickness(0, 0, 0, 16)
             };
             textBox.SelectAll();
             panel.Children.Add(textBox);
@@ -482,8 +486,11 @@ namespace UltimateKtv
             var okBtn = new System.Windows.Controls.Button
             {
                 Content = "確定",
-                Width = 84,
-                Height = 32,
+                MinWidth = 90,
+                Height = 36,
+                Padding = new Thickness(16, 4, 16, 4),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
                 IsDefault = true,
                 Margin = new Thickness(0, 0, 10, 0)
             };
@@ -492,8 +499,11 @@ namespace UltimateKtv
             var cancelBtn = new System.Windows.Controls.Button
             {
                 Content = "取消",
-                Width = 84,
-                Height = 32,
+                MinWidth = 90,
+                Height = 36,
+                Padding = new Thickness(16, 4, 16, 4),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
                 IsCancel = true
             };
 

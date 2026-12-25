@@ -192,6 +192,12 @@ namespace UltimateKtv
                 SearchMode_Click(YoutubeRadio, e);
             }
 
+            // 進入 Youtube 分頁時自動載入並顯示「Youtube點播紀錄」
+            if (_currentQuickMethod != QuickMethod.YoutubeHistory)
+            {
+                SetQuickMethod(QuickMethod.YoutubeHistory, YoutubeHistoryBtn);
+            }
+
             // 先切到 Youtube 畫面，再檢查 yt-dlp 與下載資料夾內未記錄的歌曲 (只檢查一次)
             _ = YtDlpHelper.EnsureYtDlpAsync();
             if (!_hasCheckedYoutubeHistoryFiles)

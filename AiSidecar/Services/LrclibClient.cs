@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,9 +29,36 @@ public sealed partial class LrclibClient : IDisposable
     [GeneratedRegex(@"[\[\(【（『「][^\]\)】）』」]*[\]\)】）』」]|[《》]")]
     private static partial Regex TitleNoiseRegex();
 
+    [GeneratedRegex(@"[\[\(【（『「][^\]\)】）』」]*$")]
+    private static partial Regex UnclosedBracketRegex();
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int LCMapStringEx(
+        string lpLocaleName,
+        uint dwMapFlags,
+        string lpSrcStr,
+        int cchSrc,
+        char[]? lpDestStr,
+        int cchDest,
+        IntPtr lpVersionInformation,
+        IntPtr lpReserved,
+        IntPtr sortHandle);
+
+    public static string ToSimplifiedChinese(string text)
+    {
+        if (string.IsNullOrEmpty(text) || !OperatingSystem.IsWindows()) return text;
+        const uint LCMAP_SIMPLIFIED_CHINESE = 0x02000000;
+        int len = LCMapStringEx("zh-CN", LCMAP_SIMPLIFIED_CHINESE, text, text.Length, null, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        if (len <= 0) return text;
+        var buffer = new char[len];
+        int written = LCMapStringEx("zh-CN", LCMAP_SIMPLIFIED_CHINESE, text, text.Length, buffer, len, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        return written > 0 ? new string(buffer, 0, written) : text;
+    }
+
     public static string CleanSearchTitle(string rawTitle)
     {
         var cleaned = TitleNoiseRegex().Replace(rawTitle, " ");
+        cleaned = UnclosedBracketRegex().Replace(cleaned, " ");
         cleaned = Regex.Replace(cleaned, @"\b(official|mv|hd|4k|lyrics?|動態歌詞|純享版|完整版|高音質|現場版)\b", " ", RegexOptions.IgnoreCase);
         cleaned = Regex.Replace(cleaned, @"[-_|/]+", " ");
         return Regex.Replace(cleaned, @"\s+", " ").Trim();
@@ -47,19 +75,69 @@ public sealed partial class LrclibClient : IDisposable
 
     public async Task<LrclibResult?> SearchAsync(string title, string? artist, double? durationSeconds, CancellationToken ct)
     {
-        var cleanTitle = CleanSearchTitle(title);
-        var query = string.IsNullOrWhiteSpace(artist) ? cleanTitle : $"{artist} {cleanTitle}";
-        var result = await QueryLrclibAsync(query, title, artist, durationSeconds, ct);
-        if (result is not null) return result;
+        var candidates = BuildCandidateQueries(title, artist);
+        LrclibResult? plainFallback = null;
 
-        // 保底：若標題中英/拼音混雜（如「費玉清 Fei Yu-Ching 一翦梅 Yi Jian Mei」），只萃取中文詞彙重查一次
-        var cjkOnly = string.Join(" ", Regex.Matches(cleanTitle, @"[\u4E00-\u9FFF]+").Select(m => m.Value)).Trim();
-        if (!string.IsNullOrWhiteSpace(cjkOnly) && !string.Equals(cjkOnly, cleanTitle, StringComparison.Ordinal))
+        foreach (var query in candidates)
         {
-            return await QueryLrclibAsync(cjkOnly, title, artist, durationSeconds, ct);
+            var result = await QueryLrclibAsync(query, title, artist, durationSeconds, ct);
+            if (result is null) continue;
+            if (result.SyncedLines.Count > 0) return result;
+            plainFallback ??= result;
         }
 
-        return null;
+        return plainFallback;
+    }
+
+    internal static IReadOnlyList<string> BuildCandidateQueries(string title, string? artist)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<string>();
+
+        void AddWithSimplified(string? q)
+        {
+            if (string.IsNullOrWhiteSpace(q)) return;
+            var trimmed = Regex.Replace(q, @"\s+", " ").Trim();
+            if (trimmed.Length == 0) return;
+            if (seen.Add(trimmed)) list.Add(trimmed);
+
+            var simp = ToSimplifiedChinese(trimmed);
+            if (!string.IsNullOrWhiteSpace(simp) && seen.Add(simp)) list.Add(simp);
+        }
+
+        var cleanTitle = CleanSearchTitle(title);
+        var primary = string.IsNullOrWhiteSpace(artist) ? cleanTitle : $"{artist} {cleanTitle}";
+        AddWithSimplified(primary);
+
+        // 若標題含 '-'（如「當我娶過她-何深彰」或「賀一航 - 請先說你好」），嘗試對調順序（歌名 歌手 <-> 歌手 歌名）
+        var strippedBrackets = UnclosedBracketRegex().Replace(TitleNoiseRegex().Replace(title, " "), " ");
+        var dashParts = strippedBrackets
+            .Split(new[] { '-', '－', '—', '|' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(CleanSearchTitle)
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .ToList();
+
+        if (dashParts.Count >= 2)
+        {
+            AddWithSimplified($"{dashParts[1]} {dashParts[0]}");
+            AddWithSimplified($"{dashParts[0]} {dashParts[1]}");
+        }
+
+        // 保底：若標題中英/拼音混雜（如「費玉清 Fei Yu-Ching 一翦梅 Yi Jian Mei」），只萃取中文詞彙重查
+        var cjkOnly = string.Join(" ", Regex.Matches(cleanTitle, @"[\u4E00-\u9FFF]+").Select(m => m.Value)).Trim();
+        if (!string.IsNullOrWhiteSpace(cjkOnly))
+        {
+            AddWithSimplified(cjkOnly);
+        }
+
+        // 最後保底：單獨查歌名或歌手段（避免翻唱頻道名干擾搜尋）
+        if (dashParts.Count >= 2)
+        {
+            AddWithSimplified(dashParts[0]);
+            AddWithSimplified(dashParts[1]);
+        }
+
+        return list;
     }
 
     private async Task<LrclibResult?> QueryLrclibAsync(string query, string title, string? artist, double? durationSeconds, CancellationToken ct)

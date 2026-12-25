@@ -56,11 +56,12 @@ namespace UltimateKtv.Infrastructure
             string assPath = Path.ChangeExtension(videoPath, ".ass");
             string pitchPath = Path.ChangeExtension(videoPath, ".pitch");
             string metaPath = Path.ChangeExtension(videoPath, ".ai.json");
-            if (File.Exists(metaPath))
+            // 僅當 .ai.json 與 .ass 皆已存在時才直接跳過；若缺少 .ass（例如前次逾時或查無歌詞）則重新觸發 AI
+            if (File.Exists(metaPath) && File.Exists(assPath))
             {
                 return new AiSongReadyResult(
                     videoPath,
-                    File.Exists(assPath) ? assPath : null,
+                    assPath,
                     File.Exists(pitchPath) ? pitchPath : null,
                     Completed: true,
                     TimedOut: false);
@@ -159,9 +160,10 @@ namespace UltimateKtv.Infrastructure
         {
             if (string.IsNullOrWhiteSpace(videoPath) || !File.Exists(videoPath)) return;
 
-            // 若已有 .ai.json 紀錄則不重複排隊
+            // 僅當 .ai.json 與 .ass 皆已存在時才不重複排隊；缺少 .ass 時重新補跑 AI 產生字幕
+            string assPath = Path.ChangeExtension(videoPath, ".ass");
             string metaPath = Path.ChangeExtension(videoPath, ".ai.json");
-            if (File.Exists(metaPath)) return;
+            if (File.Exists(metaPath) && File.Exists(assPath)) return;
 
             try
             {
