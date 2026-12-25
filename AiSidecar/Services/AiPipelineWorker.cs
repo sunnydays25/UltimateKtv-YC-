@@ -20,6 +20,8 @@ public sealed class AiPipelineWorker : IDisposable
 {
     private readonly ConcurrentQueue<AiJobRequest> _queue = new();
     private readonly SemaphoreSlim _signal = new(0);
+    private readonly ConcurrentQueue<(AiJobRequest Job, int DurationMs)> _whisperQueue = new();
+    private readonly SemaphoreSlim _whisperSignal = new(0);
     private readonly LrclibClient _lrclib = new();
     private readonly WhisperTranscriber _whisper;
     private readonly PitchExtractor _pitchExtractor;
@@ -42,15 +44,81 @@ public sealed class AiPipelineWorker : IDisposable
 
     public async Task RunAsync(Action<string> reportJsonEvent, CancellationToken ct)
     {
+        // 背景慢速通道：專門執行 CPU Whisper 備援，絕不阻塞快速通道（LRCLIB 歌詞 + 音準分析）
+        var whisperTask = RunWhisperWorkerAsync(reportJsonEvent, ct);
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await _signal.WaitAsync(ct);
+                if (!_queue.TryDequeue(out var job)) continue;
+
+                try
+                {
+                    reportJsonEvent(JsonConvert.SerializeObject(new { type = "started", videoPath = job.VideoPath, title = job.Title }));
+                    await ProcessJobAsync(job, reportJsonEvent, ct);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    reportJsonEvent(JsonConvert.SerializeObject(new { type = "failed", videoPath = job.VideoPath, error = ex.Message }));
+                }
+            }
+        }
+        finally
+        {
+            try { await whisperTask; } catch (OperationCanceledException) { }
+        }
+    }
+
+    private async Task RunWhisperWorkerAsync(Action<string> reportJsonEvent, CancellationToken ct)
+    {
         while (!ct.IsCancellationRequested)
         {
-            await _signal.WaitAsync(ct);
-            if (!_queue.TryDequeue(out var job)) continue;
+            await _whisperSignal.WaitAsync(ct);
+            if (!_whisperQueue.TryDequeue(out var item)) continue;
+
+            var (job, durationMs) = item;
+            string assPath = Path.ChangeExtension(job.VideoPath, ".ass");
+            if (!job.ForceOverwriteAss && File.Exists(assPath)) continue;
 
             try
             {
-                reportJsonEvent(JsonConvert.SerializeObject(new { type = "started", videoPath = job.VideoPath, title = job.Title }));
-                await ProcessJobAsync(job, reportJsonEvent, ct);
+                var whisperResult = await _whisper.TranscribeAsync(job.VideoPath, ct);
+                if (whisperResult is { Segments.Count: > 0 })
+                {
+                    var traditionalSegments = whisperResult.Segments
+                        .Select(x => new LrcLineEntry(x.TimeMs, ToTraditionalChinese(x.Text)))
+                        .ToList();
+                    var traditionalWords = whisperResult.Words
+                        .Select(w => new WordTimestamp(ToTraditionalChinese(w.Text), w.StartMs, w.EndMs))
+                        .ToList();
+                    var aligned = LyricsAligner.AlignSyncedLrcWithWhisper(traditionalSegments, traditionalWords, durationMs);
+                    if (AssGenerator.WriteAssIfAllowed(job.VideoPath, job.Title, aligned, isVerified: false, job.ForceOverwriteAss, out _))
+                    {
+                        string metaPath = Path.ChangeExtension(job.VideoPath, ".ai.json");
+                        string pitchPath = Path.ChangeExtension(job.VideoPath, ".pitch");
+                        var meta = new AiMetadata
+                        {
+                            ProcessedAtUtc = DateTime.UtcNow,
+                            LyricsSource = "whisper_only",
+                            LyricsVerified = false,
+                            WhisperModel = whisperResult.ModelName,
+                            PitchFile = File.Exists(pitchPath) ? Path.GetFileName(pitchPath) : null
+                        };
+                        await File.WriteAllTextAsync(metaPath, JsonConvert.SerializeObject(meta, Formatting.Indented), ct);
+                        reportJsonEvent(JsonConvert.SerializeObject(new
+                        {
+                            type = "completed",
+                            videoPath = job.VideoPath,
+                            assPath = assPath,
+                            lyricsGenerated = true
+                        }));
+                    }
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -58,7 +126,7 @@ public sealed class AiPipelineWorker : IDisposable
             }
             catch (Exception ex)
             {
-                reportJsonEvent(JsonConvert.SerializeObject(new { type = "failed", videoPath = job.VideoPath, error = ex.Message }));
+                Console.Error.WriteLine($"[AiPipelineWorker] Whisper background fallback failed for '{job.Title}': {ex.Message}");
             }
         }
     }
@@ -169,42 +237,17 @@ public sealed class AiPipelineWorker : IDisposable
             }
         }
 
-        // Step 3 (Fallback only): 僅在 LRCLIB 無同步歌詞時才執行 Whisper，避免在 CPU 上浪費數分鐘
+        // Step 3 (Fallback only): 若 LRCLIB 無同步歌詞，改丟背景慢速 Whisper 通道，不阻塞後續歌曲的快速處理
         if (needsWhisperFallback)
         {
-            var whisperResult = await _whisper.TranscribeAsync(job.VideoPath, ct);
-            if (whisperResult is not null)
-            {
-                meta.WhisperModel = whisperResult.ModelName;
-            }
-
-            if (whisperResult is { Segments.Count: > 0 })
-            {
-                var traditionalSegments = whisperResult.Segments
-                    .Select(x => new LrcLineEntry(x.TimeMs, ToTraditionalChinese(x.Text)))
-                    .ToList();
-                var traditionalWords = whisperResult.Words
-                    .Select(w => new WordTimestamp(ToTraditionalChinese(w.Text), w.StartMs, w.EndMs))
-                    .ToList();
-                var aligned = LyricsAligner.AlignSyncedLrcWithWhisper(traditionalSegments, traditionalWords, durationMs);
-                if (AssGenerator.WriteAssIfAllowed(job.VideoPath, job.Title, aligned, isVerified: false, job.ForceOverwriteAss, out _))
-                {
-                    meta.LyricsSource = "whisper_only";
-                    meta.LyricsVerified = false;
-                    emittedAnyCompleted = true;
-                    reportJsonEvent(JsonConvert.SerializeObject(new
-                    {
-                        type = "completed",
-                        videoPath = job.VideoPath,
-                        assPath = assPath,
-                        lyricsGenerated = true
-                    }));
-                }
-            }
+            _whisperQueue.Enqueue((job, durationMs));
+            _whisperSignal.Release();
         }
-
-        string metaPath = Path.ChangeExtension(job.VideoPath, ".ai.json");
-        await File.WriteAllTextAsync(metaPath, JsonConvert.SerializeObject(meta, Formatting.Indented), ct);
+        else
+        {
+            string metaPath = Path.ChangeExtension(job.VideoPath, ".ai.json");
+            await File.WriteAllTextAsync(metaPath, JsonConvert.SerializeObject(meta, Formatting.Indented), ct);
+        }
 
         if (!emittedAnyCompleted)
         {
@@ -297,6 +340,7 @@ public sealed class AiPipelineWorker : IDisposable
     public void Dispose()
     {
         _signal.Dispose();
+        _whisperSignal.Dispose();
         _lrclib.Dispose();
         _whisper.Dispose();
     }

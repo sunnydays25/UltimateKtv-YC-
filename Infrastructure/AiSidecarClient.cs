@@ -73,6 +73,15 @@ namespace UltimateKtv.Infrastructure
             {
                 lock (_gate)
                 {
+                    // 若背景 Sidecar 進程已意外結束，清除過期的排隊紀錄以便重新啟動並補送任務
+                    if (_process is { HasExited: true })
+                    {
+                        _enqueuedPaths.Clear();
+                        _process.Dispose();
+                        _process = null;
+                        _stdin = null;
+                    }
+
                     tcs = new TaskCompletionSource<AiSongReadyResult>(TaskCreationOptions.RunContinuationsAsynchronously);
                     if (!_waiters.TryGetValue(videoPath, out var list))
                     {
@@ -169,6 +178,14 @@ namespace UltimateKtv.Infrastructure
             {
                 lock (_gate)
                 {
+                    if (_process is { HasExited: true })
+                    {
+                        _enqueuedPaths.Clear();
+                        _process.Dispose();
+                        _process = null;
+                        _stdin = null;
+                    }
+
                     if (!_enqueuedPaths.Add(videoPath)) return;
                     if (!EnsureStartedLocked())
                     {
@@ -226,6 +243,25 @@ namespace UltimateKtv.Infrastructure
 
             _process = Process.Start(psi);
             if (_process is null) return false;
+
+            _process.EnableRaisingEvents = true;
+            _process.Exited += (_, _) =>
+            {
+                List<KeyValuePair<string, List<TaskCompletionSource<AiSongReadyResult>>>> pending;
+                lock (_gate)
+                {
+                    _enqueuedPaths.Clear();
+                    pending = new List<KeyValuePair<string, List<TaskCompletionSource<AiSongReadyResult>>>>(_waiters);
+                    _waiters.Clear();
+                    _stdin = null;
+                }
+                foreach (var kv in pending)
+                {
+                    var res = new AiSongReadyResult(kv.Key, null, null, Completed: false, TimedOut: false);
+                    foreach (var w in kv.Value) w.TrySetResult(res);
+                }
+                AppLogger.LogInfo("[AiSidecar] Sidecar process exited; cleared pending queue for auto-respawn.");
+            };
 
             _stdin = _process.StandardInput;
             _process.OutputDataReceived += (_, e) =>
