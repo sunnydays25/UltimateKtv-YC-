@@ -27,8 +27,28 @@ namespace UltimateKtv
         // 播放不中斷、只改速度：若改用暫停/恢復，恢復後頭 ~0.75 秒重畫節奏不穩，跑馬燈剛出現會跳格 (實測)。
         // 它的事件不轉給程式。
         private const string IdleSource = "av://lavfi:color=c=black:s=64x36:r=60";
-        private const string PureBackgroundVf = "lavfi=[drawbox=x=0:y=0:w=iw:h=ih:color=#0B1020@1.0:t=fill]";
+        private const string StageThemeDarkVf =
+            "lavfi=[drawbox=x=0:y=0:w=iw:h=ih:color=#07080D@1.0:t=fill]";
+        private const string StageThemeStarryVf =
+            "lavfi=[drawbox=x=0:y=0:w=iw:h=ih:color=#080914@1.0:t=fill," +
+            "drawbox=x=0:y=0:w=iw:h=ih*55/100:color=#0A162B@0.65:t=fill," +
+            "drawbox=x=0:y=0:w=iw*58/100:h=ih*38/100:color=#0D2038@0.50:t=fill," +
+            "drawbox=x=iw*12/100:y=0:w=iw*76/100:h=ih*24/100:color=#1A173B@0.48:t=fill," +
+            "drawbox=x=0:y=ih*52/100:w=iw:h=ih*48/100:color=#11132B@0.70:t=fill," +
+            "drawbox=x=0:y=ih*68/100:w=iw:h=ih*32/100:color=#1A173B@0.55:t=fill," +
+            "drawbox=x=0:y=ih*84/100:w=iw:h=ih*16/100:color=#0D2038@0.65:t=fill]";
+        private const string StageThemeConcertVf =
+            "lavfi=[drawbox=x=0:y=0:w=iw:h=ih:color=#090711@1.0:t=fill," +
+            "drawbox=x=0:y=0:w=iw*52/100:h=ih*40/100:color=#26142E@0.62:t=fill," +
+            "drawbox=x=iw*48/100:y=0:w=iw*52/100:h=ih*40/100:color=#14233B@0.58:t=fill," +
+            "drawbox=x=iw*15/100:y=0:w=iw*70/100:h=ih*22/100:color=#331B26@0.45:t=fill," +
+            "drawbox=x=0:y=ih*56/100:w=iw:h=ih*44/100:color=#1C2E4A@0.52:t=fill," +
+            "drawbox=x=0:y=ih*70/100:w=iw*62/100:h=ih*30/100:color=#331B26@0.58:t=fill," +
+            "drawbox=x=iw*38/100:y=ih*76/100:w=iw*62/100:h=ih*24/100:color=#26142E@0.55:t=fill," +
+            "drawbox=x=0:y=ih*88/100:w=iw:h=ih*12/100:color=#14233B@0.65:t=fill]";
+        private const double SubtitleDelayLimitSeconds = 15.0;
         private bool _pureBackgroundMode;
+        private string _stageTheme = "starry";
         private long _idleEntryId = -1;
         private const int EVENT_CLIENT_MESSAGE = 16;
         private const string DoubleClickMessage = "ktv-dblclick";
@@ -448,6 +468,7 @@ namespace UltimateKtv
                 SetProperty("hwdec", hwdec);
             }
             ApplyAudioDevice(settings.AudioRendererDevice);
+            SetStageTheme(settings.YoutubeStageTheme);
         }
 
         private void ApplyAudioDevice(string? deviceName)
@@ -551,7 +572,54 @@ namespace UltimateKtv
         {
             _pureBackgroundMode = enabled;
             if (_ctx != IntPtr.Zero)
-                SetProperty("vf", enabled ? PureBackgroundVf : "");
+                SetProperty("vf", enabled ? GetActiveStageVf() : "");
+        }
+
+        public void SetStageTheme(string theme)
+        {
+            string normalized = NormalizeStageTheme(theme);
+            if (_stageTheme == normalized) return;
+            _stageTheme = normalized;
+            if (_pureBackgroundMode && _ctx != IntPtr.Zero)
+                SetProperty("vf", GetActiveStageVf());
+        }
+
+        private static string NormalizeStageTheme(string? theme) =>
+            theme?.Trim().ToLowerInvariant() switch
+            {
+                "dark" => "dark",
+                "concert" => "concert",
+                _ => "starry"
+            };
+
+        private string GetActiveStageVf() => _stageTheme switch
+        {
+            "dark" => StageThemeDarkVf,
+            "concert" => StageThemeConcertVf,
+            _ => StageThemeStarryVf
+        };
+
+        public double GetSubtitleDelay()
+        {
+            string? raw = GetString("sub-delay");
+            if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value))
+                return Math.Round(Math.Clamp(value, -SubtitleDelayLimitSeconds, SubtitleDelayLimitSeconds), 2);
+            return 0.0;
+        }
+
+        public void SetSubtitleDelay(double seconds)
+        {
+            if (!double.IsFinite(seconds)) return;
+            double clamped = Math.Round(Math.Clamp(seconds, -SubtitleDelayLimitSeconds, SubtitleDelayLimitSeconds), 2);
+            SetProperty("sub-delay", clamped.ToString("0.##", CultureInfo.InvariantCulture));
+        }
+
+        public double AdjustSubtitleDelay(double deltaSeconds)
+        {
+            if (!double.IsFinite(deltaSeconds)) return GetSubtitleDelay();
+            double updated = Math.Round(Math.Clamp(GetSubtitleDelay() + deltaSeconds, -SubtitleDelayLimitSeconds, SubtitleDelayLimitSeconds), 2);
+            SetProperty("sub-delay", updated.ToString("0.##", CultureInfo.InvariantCulture));
+            return updated;
         }
 
         public void Stop()
@@ -627,7 +695,8 @@ namespace UltimateKtv
             // 有字幕檔時 mpv 選它 (只指定一個 sub-files 就預設顯示)；沒有時自動選有預設旗標的內嵌字幕軌
             SetProperty("sid", "auto");
             ApplyPlainSubtitleStyle();
-            SetProperty("vf", _pureBackgroundMode ? PureBackgroundVf : "");
+            SetProperty("sub-delay", "0");
+            SetProperty("vf", _pureBackgroundMode ? GetActiveStageVf() : "");
             int err = Command("loadfile", target, "replace");
             if (err < 0)
             {

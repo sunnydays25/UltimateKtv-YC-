@@ -116,6 +116,72 @@
             box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
         }
 
+        .player-extra-bar {
+            background: rgba(255, 255, 255, 0.16);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            border-radius: 12px;
+            padding: 8px 14px;
+            margin-top: -10px;
+            margin-bottom: 18px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            color: white;
+        }
+
+        .player-extra-group {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .player-extra-label {
+            font-size: 14px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            opacity: 0.95;
+            white-space: nowrap;
+        }
+
+        .pill-btn {
+            background: rgba(255, 255, 255, 0.18);
+            color: white;
+            border: 1.5px solid rgba(255, 255, 255, 0.45);
+            border-radius: 999px;
+            padding: 6px 14px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            white-space: nowrap;
+        }
+
+        .pill-btn:hover {
+            background: rgba(255, 255, 255, 0.32);
+            border-color: rgba(255, 255, 255, 0.85);
+            transform: translateY(-1px);
+        }
+
+        .pill-btn:active {
+            transform: translateY(0);
+        }
+
+        .pill-btn.active {
+            background: linear-gradient(135deg, #ffd54f 0%, #ff9800 100%);
+            color: #1e1b4b;
+            border-color: #fff8e1;
+            box-shadow: 0 2px 10px rgba(255, 193, 7, 0.45);
+        }
+
+        .pill-btn.has-offset {
+            background: rgba(56, 189, 248, 0.35);
+            border-color: #bae6fd;
+        }
+
         .main-menu {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -767,6 +833,25 @@
             .song-list {
                 max-height: calc(100vh - 180px);
             }
+
+            .player-extra-bar {
+                flex-direction: column;
+                align-items: stretch;
+                padding: 8px 10px;
+                gap: 8px;
+            }
+
+            .player-extra-group {
+                width: 100%;
+                gap: 6px;
+            }
+
+            .pill-btn {
+                padding: 6px 10px;
+                font-size: 12px;
+                flex: 1;
+                text-align: center;
+            }
         }
 
         .playlist-item {
@@ -1006,6 +1091,24 @@
                 <button class="playlist-btn" onclick="VocalBtn_Click()" data-i18n="Web.Vocal">人聲</button>
                 <button class="playlist-btn" onclick="MusicBtn_Click()" data-i18n="Web.Music">伴唱</button>
                 <button class="skip-btn" onclick="skipSong()" data-i18n="Web.Skip">⏭️ 切歌</button>
+            </div>
+        </div>
+
+        <div id="duetRoleBar" class="player-extra-bar" style="display: none;">
+            <div class="player-extra-group">
+                <span class="player-extra-label">🎤 合唱選角：</span>
+                <button type="button" class="pill-btn active" id="duetBtnAll" onclick="setDuetRole('all')">全部伴唱</button>
+                <button type="button" class="pill-btn" id="duetBtnMale" onclick="setDuetRole('male')">我唱男聲</button>
+                <button type="button" class="pill-btn" id="duetBtnFemale" onclick="setDuetRole('female')">我唱女聲</button>
+            </div>
+        </div>
+
+        <div id="subDelayBar" class="player-extra-bar">
+            <div class="player-extra-group">
+                <span class="player-extra-label">⏱ 歌詞微調：</span>
+                <button type="button" class="pill-btn" onclick="adjustSubDelay('-0.5')">-0.5s</button>
+                <button type="button" class="pill-btn" id="subDelayResetBtn" onclick="adjustSubDelay('0')">歸零 (0.0s)</button>
+                <button type="button" class="pill-btn" onclick="adjustSubDelay('0.5')">+0.5s</button>
             </div>
         </div>
 
@@ -1350,6 +1453,7 @@
             checkUsername();
             loadDebugInfo();
             initSSE(); // Initialize Server-Sent Events connection
+            startDuetStatePolling(); // Poll duet state dynamically for duet role bar
 
             // Redirect to Number Order if enabled
             if (appOptions.webDefaultNumOrder) {
@@ -1393,6 +1497,7 @@
 
             eventSource.addEventListener('connected', async (e) => {
                 console.log('[SSE] Connected to server');
+                refreshDuetState();
                 try {
                     const res = await fetch('?queryType=queryyoutubequeue');
                     if (res.ok) {
@@ -1407,6 +1512,7 @@
             eventSource.addEventListener('playlistChanged', (e) => {
                 console.log('[SSE] Playlist changed event received');
                 refreshQueuedMarks();
+                refreshDuetState();
                 // Refresh playlist if modal is open
                 const modal = document.getElementById('playlistModal');
                 if (modal) {
@@ -1583,6 +1689,125 @@
                     // Load Mandarin solo ranking by default when entering the section
                     loadRankingByLang('國語-單曲');
                 }
+            }
+        }
+
+        // Duet role selection & subtitle sync nudge
+        let duetStatePollingTimer = null;
+        let isPollingDuetState = false;
+        let currentSubDelaySeconds = 0.0;
+
+        function startDuetStatePolling() {
+            refreshDuetState();
+            if (duetStatePollingTimer) {
+                clearInterval(duetStatePollingTimer);
+            }
+            duetStatePollingTimer = setInterval(() => {
+                if (!document.hidden) {
+                    refreshDuetState();
+                }
+            }, 2500);
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) {
+                    refreshDuetState();
+                }
+            });
+        }
+
+        function renderDuetRoleBar(state) {
+            const bar = document.getElementById('duetRoleBar');
+            if (!bar) return;
+
+            if (!state || !state.isDuet) {
+                bar.style.display = 'none';
+                return;
+            }
+
+            const roleA = (state.roleALabel || '男聲').trim();
+            const roleB = (state.roleBLabel || '女聲').trim();
+            const selected = (state.selectedRole || 'all').toLowerCase();
+
+            const btnAll = document.getElementById('duetBtnAll');
+            const btnMale = document.getElementById('duetBtnMale');
+            const btnFemale = document.getElementById('duetBtnFemale');
+
+            if (btnMale) btnMale.textContent = `我唱${roleA}`;
+            if (btnFemale) btnFemale.textContent = `我唱${roleB}`;
+
+            if (btnAll) btnAll.classList.toggle('active', selected === 'all');
+            if (btnMale) btnMale.classList.toggle('active', selected === 'male');
+            if (btnFemale) btnFemale.classList.toggle('active', selected === 'female');
+
+            bar.style.display = 'flex';
+        }
+
+        async function refreshDuetState() {
+            if (isPollingDuetState) return;
+            isPollingDuetState = true;
+            try {
+                const response = await fetch('?queryType=getduetstate');
+                if (!response.ok) return;
+                const data = await response.json();
+                renderDuetRoleBar(data);
+            } catch (error) {
+                // Silent ignore during background polling
+            } finally {
+                isPollingDuetState = false;
+            }
+        }
+
+        async function setDuetRole(roleKey) {
+            try {
+                const response = await fetch(`?queryType=setduetrole&value=${encodeURIComponent(roleKey)}`);
+                const data = await response.json();
+                renderDuetRoleBar(data);
+                if (data.ok !== false) {
+                    const roleA = (data.roleALabel || '男聲').trim();
+                    const roleB = (data.roleBLabel || '女聲').trim();
+                    const label = roleKey === 'male'
+                        ? `我唱${roleA}`
+                        : (roleKey === 'female' ? `我唱${roleB}` : '全部伴唱');
+                    showToast(`🎤 已切換合唱選角：${label}`, 'success');
+                } else {
+                    showToast('合唱選角切換失敗', 'error');
+                }
+            } catch (error) {
+                console.error('Set duet role failed:', error);
+                showToast('合唱選角切換失敗', 'error');
+            }
+        }
+
+        function formatSubDelay(seconds) {
+            const val = Math.round((Number(seconds) || 0) * 10) / 10;
+            if (Math.abs(val) < 0.05) return '0.0s';
+            return `${val > 0 ? '+' : ''}${val.toFixed(1)}s`;
+        }
+
+        function renderSubDelayOffset(seconds) {
+            currentSubDelaySeconds = Number(seconds) || 0;
+            const resetBtn = document.getElementById('subDelayResetBtn');
+            if (!resetBtn) return;
+            resetBtn.textContent = `歸零 (${formatSubDelay(currentSubDelaySeconds)})`;
+            resetBtn.classList.toggle('has-offset', Math.abs(currentSubDelaySeconds) >= 0.05);
+        }
+
+        async function adjustSubDelay(value) {
+            try {
+                const response = await fetch(`?queryType=adjustsubdelay&value=${encodeURIComponent(value)}`);
+                const data = await response.json();
+                if (data && data.ok) {
+                    renderSubDelayOffset(data.delaySeconds);
+                    const isReset = value === '0' || value === 'reset' || Math.abs(Number(data.delaySeconds) || 0) < 0.05;
+                    showToast(
+                        isReset ? '⏱ 歌詞偏移已歸零 (0.0s)' : `⏱ 歌詞偏移：${formatSubDelay(data.delaySeconds)}`,
+                        'success'
+                    );
+                } else {
+                    showToast(data?.error || '歌詞微調失敗', 'error');
+                }
+            } catch (error) {
+                console.error('Adjust subtitle delay failed:', error);
+                showToast('歌詞微調失敗', 'error');
             }
         }
 

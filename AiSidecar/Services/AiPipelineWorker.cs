@@ -24,6 +24,7 @@ public sealed class AiPipelineWorker : IDisposable
     private readonly SemaphoreSlim _whisperSignal = new(0);
     private readonly LrclibClient _lrclib = new();
     private readonly WhisperTranscriber _whisper;
+    private readonly VocalSeparator _vocalSeparator;
     private readonly PitchExtractor _pitchExtractor;
     private readonly HardwareProfile _hardware;
     private readonly string _ffmpegPath;
@@ -33,6 +34,7 @@ public sealed class AiPipelineWorker : IDisposable
         _ffmpegPath = ffmpegPath;
         _hardware = hardware ?? DetectHardware();
         _whisper = new WhisperTranscriber(_ffmpegPath, _hardware);
+        _vocalSeparator = new VocalSeparator(_ffmpegPath, hardware: _hardware);
         _pitchExtractor = new PitchExtractor(_ffmpegPath);
     }
 
@@ -101,6 +103,7 @@ public sealed class AiPipelineWorker : IDisposable
                     {
                         string metaPath = Path.ChangeExtension(job.VideoPath, ".ai.json");
                         string pitchPath = Path.ChangeExtension(job.VideoPath, ".pitch");
+                        string instPath = VocalSeparator.GetAccompanimentPath(job.VideoPath);
                         var duetInfo = AssGenerator.ExtractDuetInfo(aligned);
                         var meta = new AiMetadata
                         {
@@ -108,6 +111,7 @@ public sealed class AiPipelineWorker : IDisposable
                             LyricsSource = "whisper_only",
                             LyricsVerified = false,
                             WhisperModel = whisperResult.ModelName,
+                            AccompanimentFile = File.Exists(instPath) ? Path.GetFileName(instPath) : null,
                             PitchFile = File.Exists(pitchPath) ? Path.GetFileName(pitchPath) : null,
                             DuetSegments = duetInfo.Segments.Count > 0 ? duetInfo.Segments : null,
                             DuetRoleALabel = duetInfo.Segments.Count > 0 ? duetInfo.RoleALabel : null,
@@ -204,47 +208,110 @@ public sealed class AiPipelineWorker : IDisposable
             }
         }
 
-        // Step 2 (~2-3s): 立即執行音高提取產出 .pitch 並通知主程式顯示音準導引帶
-        if (job.GeneratePitch)
+        // Step 1.5 (Optional Phase 2): 若啟用伴奏分離且 HT-Demucs ONNX 模型已就緒，執行人聲分離
+        // 記憶體不足 (>= 1200MB) 或失敗時優雅降級，絕不崩潰或阻塞管線
+        string? accompanimentPath = null;
+        bool accompanimentGenerated = false;
+        string? tempVocalWavPath = null;
+        string htdemucsModelPath = Path.Combine(AppContext.BaseDirectory, "Models", VocalSeparator.DefaultModelFileName);
+
+        if (job.GenerateAccompaniment && File.Exists(htdemucsModelPath))
         {
-            if (File.Exists(pitchPath))
+            try
             {
-                meta.PitchFile = Path.GetFileName(pitchPath);
-                emittedAnyCompleted = true;
-                reportJsonEvent(JsonConvert.SerializeObject(new
+                var sep = await _vocalSeparator.SeparateAsync(job.VideoPath, forceOverwrite: false, ct);
+                if (sep.Success && !string.IsNullOrWhiteSpace(sep.AccompanimentPath))
                 {
-                    type = "completed",
-                    videoPath = job.VideoPath,
-                    pitchPath = pitchPath,
-                    pitchGenerated = true
-                }));
-            }
-            else
-            {
-                try
-                {
-                    string? extracted = await _pitchExtractor.ExtractToPitchFileAsync(job.VideoPath, pitchPath, ct);
-                    if (!string.IsNullOrWhiteSpace(extracted) && File.Exists(extracted))
+                    accompanimentPath = sep.AccompanimentPath;
+                    accompanimentGenerated = true;
+                    meta.AccompanimentFile = Path.GetFileName(sep.AccompanimentPath);
+                    meta.DemucsModel = sep.ModelName;
+                    if (!string.IsNullOrWhiteSpace(sep.TempVocalWavPath) && File.Exists(sep.TempVocalWavPath))
                     {
-                        meta.PitchFile = Path.GetFileName(extracted);
-                        emittedAnyCompleted = true;
-                        reportJsonEvent(JsonConvert.SerializeObject(new
+                        tempVocalWavPath = sep.TempVocalWavPath;
+                    }
+                    emittedAnyCompleted = true;
+                    reportJsonEvent(JsonConvert.SerializeObject(new
+                    {
+                        type = "completed",
+                        videoPath = job.VideoPath,
+                        accompanimentPath = accompanimentPath,
+                        accompanimentGenerated = true
+                    }));
+                }
+                else
+                {
+                    Console.Error.WriteLine($"[AiPipelineWorker] Vocal separation skipped/failed for '{job.Title}': {sep.ErrorMessage}");
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[AiPipelineWorker] Vocal separation error for '{job.Title}': {ex.Message}");
+            }
+        }
+
+        // Step 2 (~2-3s): 立即執行音高提取產出 .pitch（若有人聲分離暫存軌則優先使用）並通知主程式顯示音準導引帶
+        try
+        {
+            if (job.GeneratePitch)
+            {
+                if (File.Exists(pitchPath))
+                {
+                    meta.PitchFile = Path.GetFileName(pitchPath);
+                    emittedAnyCompleted = true;
+                    reportJsonEvent(JsonConvert.SerializeObject(new
+                    {
+                        type = "completed",
+                        videoPath = job.VideoPath,
+                        pitchPath = pitchPath,
+                        pitchGenerated = true,
+                        accompanimentPath = accompanimentPath,
+                        accompanimentGenerated = accompanimentGenerated
+                    }));
+                }
+                else
+                {
+                    try
+                    {
+                        string pitchInputPath = (!string.IsNullOrWhiteSpace(tempVocalWavPath) && File.Exists(tempVocalWavPath))
+                            ? tempVocalWavPath
+                            : job.VideoPath;
+                        string? extracted = await _pitchExtractor.ExtractToPitchFileAsync(pitchInputPath, pitchPath, ct);
+                        if (!string.IsNullOrWhiteSpace(extracted) && File.Exists(extracted))
                         {
-                            type = "completed",
-                            videoPath = job.VideoPath,
-                            pitchPath = extracted,
-                            pitchGenerated = true
-                        }));
+                            meta.PitchFile = Path.GetFileName(extracted);
+                            emittedAnyCompleted = true;
+                            reportJsonEvent(JsonConvert.SerializeObject(new
+                            {
+                                type = "completed",
+                                videoPath = job.VideoPath,
+                                pitchPath = extracted,
+                                pitchGenerated = true,
+                                accompanimentPath = accompanimentPath,
+                                accompanimentGenerated = accompanimentGenerated
+                            }));
+                        }
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.Error.WriteLine($"[AiPipelineWorker] Pitch extraction failed for '{job.Title}': {ex.Message}");
                     }
                 }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    Console.Error.WriteLine($"[AiPipelineWorker] Pitch extraction failed for '{job.Title}': {ex.Message}");
-                }
+            }
+        }
+        finally
+        {
+            if (!string.IsNullOrWhiteSpace(tempVocalWavPath))
+            {
+                try { if (File.Exists(tempVocalWavPath)) File.Delete(tempVocalWavPath); } catch { }
             }
         }
 
@@ -268,8 +335,10 @@ public sealed class AiPipelineWorker : IDisposable
                 videoPath = job.VideoPath,
                 assPath = File.Exists(assPath) ? assPath : null,
                 pitchPath = File.Exists(pitchPath) ? pitchPath : null,
+                accompanimentPath = accompanimentPath,
                 lyricsGenerated = meta.LyricsSource is "lrclib_aligned" or "whisper_only",
                 pitchGenerated = File.Exists(pitchPath),
+                accompanimentGenerated = accompanimentGenerated,
                 metadata = meta
             }));
         }
@@ -280,8 +349,10 @@ public sealed class AiPipelineWorker : IDisposable
             videoPath = job.VideoPath,
             assPath = File.Exists(assPath) ? assPath : null,
             pitchPath = File.Exists(pitchPath) ? pitchPath : null,
+            accompanimentPath = accompanimentPath,
             lyricsGenerated = meta.LyricsSource is "lrclib_aligned" or "whisper_only",
             pitchGenerated = File.Exists(pitchPath),
+            accompanimentGenerated = accompanimentGenerated,
             metadata = meta
         }));
 
@@ -300,10 +371,17 @@ public sealed class AiPipelineWorker : IDisposable
         };
 
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("無法啟動 ffmpeg。");
+        // 先讀取並排空 stderr 再等待結束，避免 stderr 緩衝區滿造成 pipe deadlock
+        string stderr = await proc.StandardError.ReadToEndAsync(ct);
         await proc.WaitForExitAsync(ct);
         if (proc.ExitCode != 0)
         {
-            throw new InvalidOperationException($"ffmpeg 解碼失敗 (ExitCode={proc.ExitCode})。");
+            string trimmed = stderr.Trim();
+            string snippet = trimmed.Length > 500 ? "..." + trimmed[^500..] : trimmed;
+            throw new InvalidOperationException(
+                string.IsNullOrEmpty(snippet)
+                    ? $"ffmpeg 解碼失敗 (ExitCode={proc.ExitCode})。"
+                    : $"ffmpeg 解碼失敗 (ExitCode={proc.ExitCode})：{snippet}");
         }
     }
 
@@ -338,11 +416,23 @@ public sealed class AiPipelineWorker : IDisposable
 
     public static HardwareProfile DetectHardware()
     {
-        // 後續於實測階段加入 DirectML / VRAM 偵測；目前預設保守 CPU 策略確保老電腦不爆記憶體
+        // 低記憶體 (< 6GB) 採保守 CPU 策略避免老筆電 OOM；6GB 以上允許探測 DirectML（失敗時由 VocalSeparator 安全降級至 CPU）
+        const long MinGpuMemoryBytes = 6L * 1024 * 1024 * 1024;
+        long totalAvailableBytes = 0;
+        try
+        {
+            totalAvailableBytes = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        }
+        catch
+        {
+            // 無法偵測記憶體時採保守 CPU 策略
+        }
+
+        bool allowDirectMl = totalAvailableBytes >= MinGpuMemoryBytes;
         return new HardwareProfile
         {
-            UseGpu = false,
-            ExecutionProvider = "CPU",
+            UseGpu = allowDirectMl,
+            ExecutionProvider = allowDirectMl ? "DirectML" : "CPU",
             RecommendedWhisperModel = "ggml-small-q5_1.bin",
             MaxCpuThreads = Math.Max(1, Environment.ProcessorCount / 2)
         };
@@ -354,5 +444,6 @@ public sealed class AiPipelineWorker : IDisposable
         _whisperSignal.Dispose();
         _lrclib.Dispose();
         _whisper.Dispose();
+        _vocalSeparator.Dispose();
     }
 }

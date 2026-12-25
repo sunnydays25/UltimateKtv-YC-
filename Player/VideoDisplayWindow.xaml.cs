@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Windows.Controls;
 using System.Windows;
@@ -154,8 +156,10 @@ namespace UltimateKtv
         private TvOverlayItem? _loadingOverlay;
         private TvOverlayItem? _aiCornerStatusOverlay;
         private TvOverlayItem? _duetRoleBarOverlay;
+        private TvOverlayItem? _subtitleDelayToastOverlay;
         private System.Windows.Threading.DispatcherTimer? _scoreSummaryTimer;
         private System.Windows.Threading.DispatcherTimer? _duetRoleBarTimer;
+        private System.Windows.Threading.DispatcherTimer? _subtitleDelayToastTimer;
         private System.Windows.Threading.DispatcherTimer? _aiCornerRetryTimer;
         private string? _pendingAiCornerStatusText;
 
@@ -175,7 +179,8 @@ namespace UltimateKtv
             int durationMs = 6000,
             double pitchAcc = 0,
             double coverage = 0,
-            int maxCombo = 0)
+            int maxCombo = 0,
+            IReadOnlyList<UltimateKtv.Playback.PhraseScore>? phrases = null)
         {
             if (ScoreSummaryBanner == null || ScoreSummaryValueText == null) return;
 
@@ -197,7 +202,12 @@ namespace UltimateKtv
             if (TvOverlay.IsComposited)
             {
                 ScoreSummaryBanner.Visibility = Visibility.Collapsed;
-                var detached = BuildDetachedScoreSummaryCard(totalScore, modeLabel, grade, header, pitchAcc, coverage, maxCombo);
+                if (ScoreSummaryHeatmapHost != null)
+                {
+                    ScoreSummaryHeatmapHost.Children.Clear();
+                    ScoreSummaryHeatmapHost.Visibility = Visibility.Collapsed;
+                }
+                var detached = BuildDetachedScoreSummaryCard(totalScore, modeLabel, grade, header, pitchAcc, coverage, maxCombo, phrases);
                 const double cardW = 680.0;
                 detached.Measure(new Size(cardW, double.PositiveInfinity));
                 double cardH = Math.Ceiling(detached.DesiredSize.Height);
@@ -211,6 +221,20 @@ namespace UltimateKtv
             }
             else
             {
+                if (ScoreSummaryHeatmapHost != null)
+                {
+                    ScoreSummaryHeatmapHost.Children.Clear();
+                    var heatmap = BuildPhraseHeatmapSection(phrases);
+                    if (heatmap != null)
+                    {
+                        ScoreSummaryHeatmapHost.Children.Add(heatmap);
+                        ScoreSummaryHeatmapHost.Visibility = Visibility.Visible;
+                    }
+                    else
+                    {
+                        ScoreSummaryHeatmapHost.Visibility = Visibility.Collapsed;
+                    }
+                }
                 ScoreSummaryBanner.Visibility = Visibility.Visible;
             }
 
@@ -301,7 +325,8 @@ namespace UltimateKtv
             string header,
             double pitchAcc,
             double coverage,
-            int maxCombo)
+            int maxCombo,
+            IReadOnlyList<UltimateKtv.Playback.PhraseScore>? phrases)
         {
             Color rimCol, glowCol, topCol, midCol, botCol;
             if (totalScore >= 92.0)
@@ -486,6 +511,13 @@ namespace UltimateKtv
 
             rootStack.Children.Add(statsGrid);
 
+            var heatmapSection = BuildPhraseHeatmapSection(phrases);
+            if (heatmapSection != null)
+            {
+                heatmapSection.Margin = new Thickness(0, 18, 0, 0);
+                rootStack.Children.Add(heatmapSection);
+            }
+
             var cardBg = new LinearGradientBrush(
                 Color.FromArgb(242, 10, 14, 28),
                 Color.FromArgb(232, 18, 24, 46),
@@ -501,6 +533,185 @@ namespace UltimateKtv
                 Padding = new Thickness(32, 26, 32, 26),
                 Child = rootStack
             };
+        }
+
+        private static FrameworkElement? BuildPhraseHeatmapSection(IReadOnlyList<UltimateKtv.Playback.PhraseScore>? phrases)
+        {
+            if (phrases == null || phrases.Count == 0) return null;
+
+            const int maxBars = 36;
+            List<UltimateKtv.Playback.PhraseScore> displayPhrases;
+            if (phrases.Count <= maxBars)
+            {
+                displayPhrases = phrases.ToList();
+            }
+            else
+            {
+                displayPhrases = new List<UltimateKtv.Playback.PhraseScore>(maxBars);
+                for (int i = 0; i < maxBars; i++)
+                {
+                    int srcIdx = (int)Math.Floor(i * (double)phrases.Count / maxBars);
+                    displayPhrases.Add(phrases[Math.Clamp(srcIdx, 0, phrases.Count - 1)]);
+                }
+            }
+
+            var weakest = phrases
+                .Where(p => p.ScoredFrames > 0)
+                .OrderBy(p => p.Score)
+                .FirstOrDefault();
+
+            var container = new StackPanel();
+
+            // Header + color legend
+            var headerRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var sectionTitle = new TextBlock
+            {
+                Text = "📈 逐句表現熱力圖",
+                Foreground = new SolidColorBrush(Color.FromArgb(230, 226, 232, 240)),
+                FontFamily = new FontFamily("Microsoft JhengHei"),
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(sectionTitle, 0);
+            headerRow.Children.Add(sectionTitle);
+
+            var legend = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            void AddLegendItem(Color c, string text)
+            {
+                legend.Children.Add(new Border
+                {
+                    Width = 8,
+                    Height = 8,
+                    CornerRadius = new CornerRadius(4),
+                    Background = new SolidColorBrush(c),
+                    Margin = new Thickness(8, 0, 3, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                legend.Children.Add(new TextBlock
+                {
+                    Text = text,
+                    Foreground = new SolidColorBrush(Color.FromArgb(190, 203, 213, 225)),
+                    FontFamily = new FontFamily("Microsoft JhengHei"),
+                    FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+            AddLegendItem(Color.FromArgb(255, 255, 215, 64), "90+");
+            AddLegendItem(Color.FromArgb(255, 52, 211, 153), "80+");
+            AddLegendItem(Color.FromArgb(255, 251, 191, 36), "68+");
+            AddLegendItem(Color.FromArgb(255, 251, 113, 133), "<68");
+            Grid.SetColumn(legend, 1);
+            headerRow.Children.Add(legend);
+            container.Children.Add(headerRow);
+
+            // Heatmap pill bars grid
+            bool showLabels = phrases.Count <= 16;
+            var barGrid = new Grid();
+            barGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(18) });
+            if (showLabels)
+                barGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            for (int i = 0; i < displayPhrases.Count; i++)
+            {
+                barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var p = displayPhrases[i];
+                Color fillColor;
+                if (p.ScoredFrames <= 0)
+                    fillColor = Color.FromArgb(140, 51, 65, 85);
+                else if (p.Score >= 90.0)
+                    fillColor = Color.FromArgb(255, 255, 215, 64);
+                else if (p.Score >= 80.0)
+                    fillColor = Color.FromArgb(255, 52, 211, 153);
+                else if (p.Score >= 68.0)
+                    fillColor = Color.FromArgb(255, 251, 191, 36);
+                else
+                    fillColor = Color.FromArgb(255, 251, 113, 133);
+
+                bool isWeakest = weakest != null && p.PhraseIndex == weakest.PhraseIndex;
+                var pill = new Border
+                {
+                    Height = 16,
+                    Margin = new Thickness(1.5, 0, 1.5, 0),
+                    CornerRadius = new CornerRadius(5),
+                    Background = new SolidColorBrush(fillColor),
+                    BorderBrush = isWeakest ? Brushes.White : null,
+                    BorderThickness = isWeakest ? new Thickness(1.5) : new Thickness(0),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetRow(pill, 0);
+                Grid.SetColumn(pill, i);
+                barGrid.Children.Add(pill);
+
+                if (showLabels)
+                {
+                    var idxText = new TextBlock
+                    {
+                        Text = (p.PhraseIndex + 1).ToString(CultureInfo.InvariantCulture),
+                        Foreground = new SolidColorBrush(isWeakest
+                            ? Color.FromArgb(255, 255, 255, 255)
+                            : Color.FromArgb(165, 148, 163, 184)),
+                        FontFamily = new FontFamily("Segoe UI"),
+                        FontSize = 11,
+                        FontWeight = isWeakest ? FontWeights.Bold : FontWeights.Normal,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Margin = new Thickness(0, 3, 0, 0)
+                    };
+                    Grid.SetRow(idxText, 1);
+                    Grid.SetColumn(idxText, i);
+                    barGrid.Children.Add(idxText);
+                }
+            }
+
+            var barHost = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(120, 15, 23, 42)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(75, 148, 163, 184)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(8, 7, 8, showLabels ? 5 : 7),
+                Child = barGrid
+            };
+            container.Children.Add(barHost);
+
+            // Coaching note pill for weakest scored phrase
+            if (weakest != null)
+            {
+                var ts = TimeSpan.FromMilliseconds(Math.Max(0.0, weakest.StartMs));
+                string timeText = $"{(int)ts.TotalMinutes}:{ts.Seconds:D2}";
+                int phraseNum = weakest.PhraseIndex + 1;
+                string noteText = $"💡 最需加強：第 {phraseNum} 句（{timeText}）約 {Math.Round(weakest.Score):F0} 分，建議稍放慢或微調 Key 再練一次！";
+
+                var noteBorderColor = weakest.Score < 68.0
+                    ? Color.FromArgb(140, 251, 113, 133)
+                    : Color.FromArgb(140, 251, 191, 36);
+
+                container.Children.Add(new Border
+                {
+                    Margin = new Thickness(0, 10, 0, 0),
+                    Background = new SolidColorBrush(Color.FromArgb(135, 30, 41, 59)),
+                    BorderBrush = new SolidColorBrush(noteBorderColor),
+                    BorderThickness = new Thickness(1.2),
+                    CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(14, 7, 14, 7),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Child = new TextBlock
+                    {
+                        Text = noteText,
+                        Foreground = new SolidColorBrush(Color.FromArgb(245, 241, 245, 249)),
+                        FontFamily = new FontFamily("Microsoft JhengHei"),
+                        FontSize = 14,
+                        FontWeight = FontWeights.SemiBold,
+                        TextAlignment = TextAlignment.Center,
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                });
+            }
+
+            return container;
         }
 
         /// <summary>在電視畫面中央顯示醒目的下載 / AI 處理載入圖示卡片，完成後呼叫 HideLoadingBanner 關閉。</summary>
@@ -942,6 +1153,81 @@ namespace UltimateKtv
             HideScoreSummary();
         }
 
+        /// <summary>於電視畫面顯示歌詞時間偏移微調提示（2 秒自動隱藏）。</summary>
+        public void ShowSubtitleDelayToast(double delaySeconds)
+        {
+            double rounded = Math.Round(delaySeconds, 2);
+            string text = Math.Abs(rounded) < 0.005
+                ? "⏱ 歌詞偏移：已歸零"
+                : $"⏱ 歌詞偏移：{(rounded > 0 ? "+" : "")}{rounded.ToString("0.##", CultureInfo.InvariantCulture)} 秒";
+
+            if (SubtitleDelayToastText != null)
+                SubtitleDelayToastText.Text = text;
+
+            if (TvOverlay.IsComposited)
+            {
+                if (SubtitleDelayToastBorder != null)
+                    SubtitleDelayToastBorder.Visibility = Visibility.Collapsed;
+
+                var detached = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromArgb(224, 16, 22, 38)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(255, 56, 189, 248)),
+                    BorderThickness = new Thickness(1.5),
+                    CornerRadius = new CornerRadius(18),
+                    Padding = new Thickness(20, 9, 20, 9),
+                    Child = new TextBlock
+                    {
+                        Text = text,
+                        Foreground = new SolidColorBrush(Color.FromArgb(255, 240, 249, 255)),
+                        FontFamily = new FontFamily("Microsoft JhengHei"),
+                        FontSize = 20,
+                        FontWeight = FontWeights.Bold
+                    }
+                };
+                detached.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                double toastW = Math.Ceiling(detached.DesiredSize.Width);
+                double toastH = Math.Ceiling(detached.DesiredSize.Height);
+
+                VideoContainer.UpdateLayout();
+                double containerW = VideoContainer.ActualWidth > 1 ? VideoContainer.ActualWidth : (ActualWidth > 1 ? ActualWidth : SystemParameters.PrimaryScreenWidth);
+                double containerH = VideoContainer.ActualHeight > 1 ? VideoContainer.ActualHeight : (ActualHeight > 1 ? ActualHeight : SystemParameters.PrimaryScreenHeight);
+                var offset = new Vector((containerW - toastW) * 0.5, containerH - toastH - 185.0);
+
+                _subtitleDelayToastOverlay = TvOverlay.ShowDetached(detached, toastW, VideoContainer, offset, "sub-delay-toast");
+            }
+            else if (SubtitleDelayToastBorder != null)
+            {
+                SubtitleDelayToastBorder.Visibility = Visibility.Visible;
+            }
+
+            _subtitleDelayToastTimer ??= new System.Windows.Threading.DispatcherTimer();
+            _subtitleDelayToastTimer.Stop();
+            _subtitleDelayToastTimer.Interval = TimeSpan.FromMilliseconds(2000);
+            _subtitleDelayToastTimer.Tick -= SubtitleDelayToastTimer_Tick;
+            _subtitleDelayToastTimer.Tick += SubtitleDelayToastTimer_Tick;
+            _subtitleDelayToastTimer.Start();
+        }
+
+        public void HideSubtitleDelayToast()
+        {
+            _subtitleDelayToastTimer?.Stop();
+            if (_subtitleDelayToastOverlay != null)
+            {
+                TvOverlay.Remove(_subtitleDelayToastOverlay);
+                _subtitleDelayToastOverlay = null;
+            }
+            if (SubtitleDelayToastBorder != null)
+            {
+                SubtitleDelayToastBorder.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void SubtitleDelayToastTimer_Tick(object? sender, EventArgs e)
+        {
+            HideSubtitleDelayToast();
+        }
+
         /// <summary>
         /// libmpv：歌詞在原生影片視窗底下看不到，改把 LrcTextBlock (含陰影) 交給電視疊加層合成。
         /// </summary>
@@ -1105,7 +1391,8 @@ namespace UltimateKtv
                         fe.Name == "ScoreSummaryBanner" ||
                         fe.Name == "LoadingOverlayBanner" ||
                         fe.Name == "AiCornerStatusBadge" ||
-                        fe.Name == "DuetRoleBar"))
+                        fe.Name == "DuetRoleBar" ||
+                        fe.Name == "SubtitleDelayToastBorder"))
                     {
                         return false;
                     }

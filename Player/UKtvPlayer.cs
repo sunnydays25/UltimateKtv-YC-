@@ -78,6 +78,18 @@ namespace UltimateKtv
         /// <summary>YouTube 純淨背景模式：以深色舞台背景覆蓋原始畫面，保留字幕與疊加層。</summary>
         void SetPureBackgroundMode(bool enabled) { }
 
+        /// <summary>設定純淨背景模式的舞台背景主題（dark / starry / concert）。</summary>
+        void SetStageTheme(string theme) { }
+
+        /// <summary>取得目前字幕時間偏移量（秒，正值延後顯示、負值提前顯示）。</summary>
+        double GetSubtitleDelay() => 0.0;
+
+        /// <summary>設定字幕時間偏移量（秒，限制於 -15.0 至 +15.0 秒）。</summary>
+        void SetSubtitleDelay(double seconds) { }
+
+        /// <summary>微調字幕時間偏移量（秒），回傳調整後的偏移量。</summary>
+        double AdjustSubtitleDelay(double deltaSeconds) => 0.0;
+
         void Play();
         void Pause();
         void Stop();

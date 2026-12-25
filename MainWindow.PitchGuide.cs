@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Windows.Threading;
@@ -99,6 +100,7 @@ namespace UltimateKtv
 
             _videoDisplayWindow?.HideScoreSummary();
             _videoDisplayWindow?.PitchGuideOverlay.Clear();
+            ktvPlayer?.SetStageTheme(SettingsManager.Instance.CurrentSettings.YoutubeStageTheme);
             if (_videoDisplayWindow != null)
             {
                 _videoDisplayWindow.PitchGuideOverlay.IsEnabled = false;
@@ -260,10 +262,63 @@ namespace UltimateKtv
             EnsurePitchAnimTimerRunning();
         }
 
+        public double GetSubtitleDelay()
+        {
+            if (!Dispatcher.CheckAccess())
+                return Dispatcher.Invoke(GetSubtitleDelay);
+            return ktvPlayer?.GetSubtitleDelay() ?? 0.0;
+        }
+
+        public double AdjustSubtitleDelay(double deltaSeconds)
+        {
+            if (!Dispatcher.CheckAccess())
+                return Dispatcher.Invoke(() => AdjustSubtitleDelay(deltaSeconds));
+
+            if (ktvPlayer == null) return 0.0;
+            double updated;
+            if (Math.Abs(deltaSeconds) < 1e-9)
+            {
+                ktvPlayer.SetSubtitleDelay(0.0);
+                updated = 0.0;
+            }
+            else
+            {
+                updated = ktvPlayer.AdjustSubtitleDelay(deltaSeconds);
+            }
+            _videoDisplayWindow?.ShowSubtitleDelayToast(updated);
+            return updated;
+        }
+
         public void TriggerPreviewScoreSummary()
         {
             if (_videoDisplayWindow == null) return;
-            _videoDisplayWindow.ShowScoreSummary(93.0, PitchScoringMode.Fun, durationMs: 6000, pitchAcc: 91.0, coverage: 95.0, maxCombo: 24);
+            var samplePhrases = new List<PhraseScore>
+            {
+                new(0,  10000, 16000, 92, 93, 96, 40),
+                new(1,  17000, 23000, 88, 87, 94, 42),
+                new(2,  24000, 31000, 95, 96, 98, 48),
+                new(3,  32000, 38000, 84, 83, 90, 38),
+                new(4,  39000, 46000, 74, 72, 85, 44),
+                new(5,  52000, 59000, 62, 58, 76, 41),
+                new(6,  60000, 67000, 78, 77, 88, 45),
+                new(7,  68000, 75000, 91, 92, 95, 46),
+                new(8,  76000, 83000, 96, 97, 99, 50),
+                new(9,  84000, 91000, 93, 94, 96, 44),
+                new(10, 92000, 99000, 86, 85, 92, 43),
+                new(11, 100000, 107000, 82, 80, 89, 39),
+                new(12, 108000, 115000, 94, 95, 97, 47),
+                new(13, 116000, 123000, 97, 98, 99, 49),
+                new(14, 124000, 131000, 89, 88, 94, 42),
+                new(15, 132000, 139000, 92, 91, 96, 44)
+            };
+            _videoDisplayWindow.ShowScoreSummary(
+                93.0,
+                PitchScoringMode.Fun,
+                durationMs: 6500,
+                pitchAcc: 91.0,
+                coverage: 95.0,
+                maxCombo: 24,
+                phrases: samplePhrases);
         }
 
         private void UpdatePitchGuide(double currentPositionMs)
@@ -303,6 +358,7 @@ namespace UltimateKtv
             _pitchAnimTimer?.Stop();
             bool shouldShowScore = songFinishedNaturally && _pitchTrackLoaded && _pitchScorer.TotalScoredFrames >= 25;
             double finalScore = shouldShowScore ? _pitchScorer.GetFinalScore() : 0.0;
+            IReadOnlyList<PhraseScore>? phrases = shouldShowScore ? _pitchScorer.GetPhraseBreakdown() : null;
             var mode = _pitchScorer.Mode;
             double pitchAcc = _lastPitchAcc;
             double coverage = _lastCoverage;
@@ -320,7 +376,7 @@ namespace UltimateKtv
 
                 if (shouldShowScore)
                 {
-                    _videoDisplayWindow.ShowScoreSummary(finalScore, mode, durationMs: 6000, pitchAcc: pitchAcc, coverage: coverage, maxCombo: maxCombo);
+                    _videoDisplayWindow.ShowScoreSummary(finalScore, mode, durationMs: 6500, pitchAcc: pitchAcc, coverage: coverage, maxCombo: maxCombo, phrases: phrases);
                     AppLogger.Log($"[PitchGuide] Song finished score: {Math.Round(finalScore):F0} ({mode}), acc={pitchAcc:F0}%, cov={coverage:F0}%, maxCombo={maxCombo}, frames={_pitchScorer.TotalScoredFrames}");
                 }
             }

@@ -359,6 +359,7 @@ namespace UltimateKtv
             // Set YouTube Download Dir：一律顯示完整路徑 (相對路徑以程式目錄為準)
             YoutubeDirText.Text = ResolveAppPath(settings.YoutubeDownloadDir ?? AppSettings.DefaultYoutubeDownloadDir);
             YoutubePureBackgroundModeToggle.IsChecked = settings.YoutubePureBackgroundMode;
+            SelectComboBoxItemByStringTag(YoutubeStageThemeComboBox, settings.YoutubeStageTheme, "starry");
 
             // Set Random Play settings
             RandomPlayToggle.IsChecked = settings.RandomPlayEnabled;
@@ -435,6 +436,33 @@ namespace UltimateKtv
                 }
             }
             // Fallback to first item if not found
+            if (comboBox.Items.Count > 0)
+            {
+                comboBox.SelectedIndex = 0;
+            }
+        }
+
+        private void SelectComboBoxItemByStringTag(ComboBox comboBox, string? tagValue, string fallbackTag)
+        {
+            string target = string.IsNullOrWhiteSpace(tagValue) ? fallbackTag : tagValue.Trim();
+            foreach (var item in comboBox.Items)
+            {
+                if (item is ComboBoxItem cbItem &&
+                    string.Equals(cbItem.Tag?.ToString(), target, StringComparison.OrdinalIgnoreCase))
+                {
+                    comboBox.SelectedItem = cbItem;
+                    return;
+                }
+            }
+            foreach (var item in comboBox.Items)
+            {
+                if (item is ComboBoxItem cbItem &&
+                    string.Equals(cbItem.Tag?.ToString(), fallbackTag, StringComparison.OrdinalIgnoreCase))
+                {
+                    comboBox.SelectedItem = cbItem;
+                    return;
+                }
+            }
             if (comboBox.Items.Count > 0)
             {
                 comboBox.SelectedIndex = 0;
@@ -632,6 +660,11 @@ namespace UltimateKtv
             if (youtubeDirText.Length > 0)
                 settings.YoutubeDownloadDir = IsDefaultYoutubeDir(youtubeDirText) ? AppSettings.DefaultYoutubeDownloadDir : youtubeDirText;
             settings.YoutubePureBackgroundMode = YoutubePureBackgroundModeToggle.IsChecked == true;
+            if (YoutubeStageThemeComboBox.SelectedItem is ComboBoxItem stageThemeItem && stageThemeItem.Tag is string stageThemeTag)
+            {
+                settings.YoutubeStageTheme = stageThemeTag;
+            }
+            MediaHostManager.Instance.Player.SetStageTheme(settings.YoutubeStageTheme);
 
             // Save Random Play settings
             settings.RandomPlayEnabled = RandomPlayToggle.IsChecked == true;

@@ -426,6 +426,9 @@ public class HttpServer : IDisposable
 			["checknewyoutube"] = new(true, _ => HttpServerHelper.CheckNewYoutubeAsync(Remote)),
 			["importnewyoutube"] = new(false, _ => HttpServerHelper.ImportNewYoutubeAsync(Remote)),
 			["queryyoutubequeue"] = Poll(_ => HttpServerHelper.QueryYoutubeQueue(Remote)),
+			["getduetstate"] = Poll(_ => HandleGetDuetState()),
+			["setduetrole"] = Query(r => HandleSetDuetRole(r.Value)),
+			["adjustsubdelay"] = Query(r => HandleAdjustSubDelay(r.Value)),
 			["uistrings"] = Poll(_ => JsonConvert.SerializeObject(new { culture = Loc.WebCulture ?? Loc.CurrentCulture, strings = Loc.GetWebStrings() })),
 		};
 
@@ -605,6 +608,85 @@ public class HttpServer : IDisposable
 			success = renamed,
 			message = renamed ? "已更新歌曲名稱" : (string.IsNullOrEmpty(err) ? "更名失敗" : err)
 		});
+	}
+
+	private string HandleGetDuetState()
+	{
+		var mw = _mainWindow;
+		if (mw == null)
+		{
+			return JsonConvert.SerializeObject(new
+			{
+				isDuet = false,
+				roleALabel = "男聲",
+				roleBLabel = "女聲",
+				selectedRole = "all"
+			});
+		}
+
+		return mw.Dispatcher.Invoke(() => JsonConvert.SerializeObject(new
+		{
+			isDuet = mw.IsCurrentSongDuet,
+			roleALabel = mw.CurrentDuetRoleALabel,
+			roleBLabel = mw.CurrentDuetRoleBLabel,
+			selectedRole = mw.CurrentDuetSelectionKey
+		}));
+	}
+
+	private string HandleSetDuetRole(string value)
+	{
+		var mw = _mainWindow;
+		if (mw == null)
+		{
+			return JsonConvert.SerializeObject(new
+			{
+				ok = false,
+				isDuet = false,
+				roleALabel = "男聲",
+				roleBLabel = "女聲",
+				selectedRole = "all"
+			});
+		}
+
+		return mw.Dispatcher.Invoke(() =>
+		{
+			mw.SetDuetRoleFromRemote(value);
+			return JsonConvert.SerializeObject(new
+			{
+				ok = true,
+				isDuet = mw.IsCurrentSongDuet,
+				roleALabel = mw.CurrentDuetRoleALabel,
+				roleBLabel = mw.CurrentDuetRoleBLabel,
+				selectedRole = mw.CurrentDuetSelectionKey
+			});
+		});
+	}
+
+	private string HandleAdjustSubDelay(string value)
+	{
+		var mw = _mainWindow;
+		if (mw == null)
+		{
+			return JsonConvert.SerializeObject(new { ok = false, delaySeconds = 0.0, error = "main window unavailable" });
+		}
+
+		string raw = (value ?? string.Empty).Trim().ToLowerInvariant();
+		double delta;
+		if (string.IsNullOrEmpty(raw) || raw == "0" || raw == "reset")
+		{
+			delta = 0.0;
+		}
+		else if (double.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double parsed))
+		{
+			delta = Math.Clamp(parsed, -5.0, 5.0);
+		}
+		else
+		{
+			return JsonConvert.SerializeObject(new { ok = false, error = "invalid value" });
+		}
+
+		double newDelay = mw.Dispatcher.Invoke(() => mw.AdjustSubtitleDelay(delta));
+		return JsonConvert.SerializeObject(new { ok = true, delaySeconds = Math.Round(newDelay, 2) });
 	}
 
 	private string GetDebugInfo()

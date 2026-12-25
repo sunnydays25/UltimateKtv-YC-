@@ -123,6 +123,9 @@ namespace UltimateKtv
         [Description("Youtube 純淨背景模式: 播放 YouTube 歌曲時以深色舞台背景覆蓋原始 MV 畫面，消除硬字幕干擾並保留逐字歌詞與音準導唱 (僅套用於 YouTube 歌曲，不影響本機歌庫)。 true=開啟, false=關閉")]
         public bool YoutubePureBackgroundMode { get; set; } = true;
 
+        [Description("Youtube 舞台背景主題: 純淨背景模式下使用的舞台背景視覺主題。dark=深邃純黑, starry=星海夜空 (預設), concert=演唱會微光。")]
+        public string YoutubeStageTheme { get; set; } = "starry";
+
         [Description("Youtube 搜尋數量: 設定 YouTube 搜尋時回傳的影片數量。有效範圍: 10 - 100。 預設值為 50。")]
         public int YoutubeSearchCount { get; set; } = 50;
 

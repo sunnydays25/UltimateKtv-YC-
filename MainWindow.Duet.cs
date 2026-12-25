@@ -30,6 +30,30 @@ namespace UltimateKtv
         private bool? _lastDuetAppliedVocal;
         private bool _duetInitialized;
 
+        public bool IsCurrentSongDuet => _duetSegments.Count > 0;
+        public string CurrentDuetRoleALabel => _duetRoleALabel;
+        public string CurrentDuetRoleBLabel => _duetRoleBLabel;
+        public string CurrentDuetSelectionKey => _duetRole switch
+        {
+            DuetRoleSelection.SingMale => "male",
+            DuetRoleSelection.SingFemale => "female",
+            _ => "all"
+        };
+
+        public void SetDuetRoleFromRemote(string roleKey)
+        {
+            string normalized = (roleKey ?? string.Empty).Trim().ToLowerInvariant();
+            DuetRoleSelection role = normalized switch
+            {
+                "male" => DuetRoleSelection.SingMale,
+                "female" => DuetRoleSelection.SingFemale,
+                _ => DuetRoleSelection.AllAccompaniment
+            };
+            _duetRole = role;
+            OnDuetRoleSelected(role);
+            _videoDisplayWindow?.HideDuetRoleSelector();
+        }
+
         private void InitializeDuetAutoSwitch()
         {
             if (_duetInitialized) return;

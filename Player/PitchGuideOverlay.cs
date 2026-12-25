@@ -34,6 +34,7 @@ namespace UltimateKtv
 
         private double _currentTimeMs;
         private int _keyShiftSemitones;
+        private double _liveSingerMidi;
         private LiveScoreSnapshot? _score;
 
         // Score Plaque animation state
@@ -68,6 +69,16 @@ namespace UltimateKtv
         private static readonly Typeface CalloutTypeface;
         private static readonly Typeface ComboTypeface;
         private static readonly ParticleSeed[] BurstParticles;
+        private static readonly string[] NoteNames = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+
+        public static string MidiToNoteName(double midi)
+        {
+            if (!double.IsFinite(midi) || midi <= 0.0) return string.Empty;
+            int rounded = (int)Math.Round(midi);
+            int noteIdx = ((rounded % 12) + 12) % 12;
+            int octave = (rounded / 12) - 1;
+            return $"{NoteNames[noteIdx]}{octave}";
+        }
 
         static PitchGuideRibbonElement()
         {
@@ -176,6 +187,7 @@ namespace UltimateKtv
         {
             _reference.Clear();
             _singerTrail.Clear();
+            _liveSingerMidi = 0.0;
             _score = null;
             _lastDisplayedIntScore = -1;
             _scorePopTickMs = 0;
@@ -227,7 +239,12 @@ namespace UltimateKtv
             if (liveSingerF0Hz > 0.0)
             {
                 double midi = YinPitchDetector.HzToMidi(liveSingerF0Hz);
+                _liveSingerMidi = midi;
                 _singerTrail.Enqueue((currentTimeMs, midi, score?.IsOnPitch ?? false));
+            }
+            else
+            {
+                _liveSingerMidi = 0.0;
             }
 
             double cutoff = currentTimeMs - LookbackMs - 200.0;
@@ -306,6 +323,7 @@ namespace UltimateKtv
                 _maxMidi = _maxMidi,
                 _currentTimeMs = _currentTimeMs,
                 _keyShiftSemitones = _keyShiftSemitones,
+                _liveSingerMidi = _liveSingerMidi,
                 _score = _score,
                 _lastDisplayedIntScore = _lastDisplayedIntScore,
                 _scorePopTickMs = _scorePopTickMs,
@@ -362,6 +380,13 @@ namespace UltimateKtv
             var clipGeo = new RectangleGeometry(new Rect(2, RibbonTop + 2, w - 4, RibbonHeight - 4), 12, 12);
             dc.PushClip(clipGeo);
 
+            // Subtle stage aurora accent wash across ribbon interior
+            var auroraGrad = new LinearGradientBrush(
+                Color.FromArgb(26, 99, 102, 241),
+                Color.FromArgb(18, 14, 165, 233),
+                0.0);
+            dc.DrawRectangle(auroraGrad, null, new Rect(0, RibbonTop, w, RibbonHeight));
+
             // 2. Horizontal pitch gridlines + C3/C4/C5 octave labels
             int[] octaveMidis = { 48, 60, 72 };
             string[] octaveNames = { "C3", "C4", "C5" };
@@ -377,13 +402,14 @@ namespace UltimateKtv
                 dc.DrawText(labelFt, new Point(10, gy - labelFt.Height * 0.5));
             }
 
-            // 3. Reference pitch capsule bars
-            double barHeight = Math.Clamp(RibbonHeight / midiRange * 1.15, 7.0, 12.5);
+            // 3. Reference pitch capsule bars (sleek translucent glass with crisp glowing rim)
+            double barHeight = Math.Clamp(RibbonHeight / midiRange * 0.95, 6.0, 10.5);
             var capsuleFill = new LinearGradientBrush(
-                Color.FromArgb(190, 200, 238, 255),
-                Color.FromArgb(145, 56, 189, 248),
+                Color.FromArgb(178, 125, 211, 252),
+                Color.FromArgb(120, 14, 116, 144),
                 90.0);
-            var capsuleStroke = new Pen(new SolidColorBrush(Color.FromArgb(225, 125, 225, 255)), 1.2);
+            var capsuleGlow = new Pen(new SolidColorBrush(Color.FromArgb(52, 56, 189, 248)), 3.2);
+            var capsuleStroke = new Pen(new SolidColorBrush(Color.FromArgb(232, 196, 241, 255)), 1.0);
 
             int idx = 0;
             while (idx < _reference.Count && _reference[idx].TimestampMs < windowStartMs - 100) idx++;
@@ -421,8 +447,9 @@ namespace UltimateKtv
                 if (bw < 4.0) continue;
 
                 double y = MidiToY(avgMidi, midiRange);
-                dc.DrawRoundedRectangle(capsuleFill, capsuleStroke,
-                    new Rect(x1, y - barHeight * 0.5, bw, barHeight), barHeight * 0.5, barHeight * 0.5);
+                var barRect = new Rect(x1, y - barHeight * 0.5, bw, barHeight);
+                dc.DrawRoundedRectangle(null, capsuleGlow, barRect, barHeight * 0.5, barHeight * 0.5);
+                dc.DrawRoundedRectangle(capsuleFill, capsuleStroke, barRect, barHeight * 0.5, barHeight * 0.5);
             }
 
             // 4. Playhead cursor line spanning Y = 22..152 + target pitch aim box
@@ -486,7 +513,7 @@ namespace UltimateKtv
         private void DrawScorePlaque(DrawingContext dc, double w, LiveScoreSnapshot? score, long now, double dpi)
         {
             const double plaqueW = 240.0;
-            const double plaqueH = 64.0;
+            const double plaqueH = 74.0;
             double px = Math.Max(12.0, w - 252.0);
             const double py = 2.0;
             var rect = new Rect(px, py, plaqueW, plaqueH);
@@ -549,22 +576,43 @@ namespace UltimateKtv
             dc.DrawRoundedRectangle(topHighlight, null, new Rect(px + 3, py + 2, plaqueW - 6, 22), 13, 13);
 
             // Left side: glowing mode pill
-            var pillRect = new Rect(px + 12, py + 11, 90, 25);
+            var pillRect = new Rect(px + 12, py + 9, 92, 23);
             var pillFill = new LinearGradientBrush(
                 Color.FromArgb(115, glowBase.R, glowBase.G, glowBase.B),
                 Color.FromArgb(55, glowBase.R, glowBase.G, glowBase.B),
                 90.0);
-            dc.DrawRoundedRectangle(pillFill, new Pen(new SolidColorBrush(Color.FromArgb(200, rimColor.R, rimColor.G, rimColor.B)), 1.2), pillRect, 12, 12);
+            dc.DrawRoundedRectangle(pillFill, new Pen(new SolidColorBrush(Color.FromArgb(200, rimColor.R, rimColor.G, rimColor.B)), 1.2), pillRect, 11.5, 11.5);
 
             string modeText = mode == PitchScoringMode.Fun ? "🎤 歡唱" : "🎯 練歌";
             var modeFt = new FormattedText(modeText, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                UiTypeface, 13.5, Brushes.White, dpi);
+                UiTypeface, 12.5, Brushes.White, dpi);
             dc.DrawText(modeFt, new Point(
                 pillRect.X + (pillRect.Width - modeFt.Width) * 0.5,
                 pillRect.Y + (pillRect.Height - modeFt.Height) * 0.5));
 
+            // Left middle: live detected singer note micro-label (e.g. "你的音 A3")
+            double displayMidi = _liveSingerMidi > 0.0
+                ? _liveSingerMidi
+                : (IsPreviewActive(now) ? 57.0 : 0.0);
+            if (displayMidi > 0.0)
+            {
+                string noteName = MidiToNoteName(displayMidi);
+                if (!string.IsNullOrEmpty(noteName))
+                {
+                    bool onPitch = score?.IsOnPitch == true;
+                    var noteColor = onPitch
+                        ? Color.FromArgb(245, 134, 239, 172)
+                        : Color.FromArgb(235, 186, 230, 253);
+                    var noteFt = new FormattedText($"你的音 {noteName}", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                        UiTypeface, 11.5, new SolidColorBrush(noteColor), dpi);
+                    dc.DrawText(noteFt, new Point(
+                        pillRect.X + (pillRect.Width - noteFt.Width) * 0.5,
+                        py + 35.0));
+                }
+            }
+
             // Left bottom: mini Combo Heat Bar (fills up to combo 25)
-            var barBg = new Rect(px + 12, py + 45, 90, 8);
+            var barBg = new Rect(px + 12, py + 55, 92, 8);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(150, 30, 41, 59)),
                 new Pen(new SolidColorBrush(Color.FromArgb(80, 255, 255, 255)), 0.8), barBg, 4, 4);
 
@@ -667,7 +715,7 @@ namespace UltimateKtv
             {
                 var unitFt = new FormattedText("分", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
                     UiTypeface, 14.5, new SolidColorBrush(Color.FromArgb(235, 226, 232, 240)), dpi);
-                dc.DrawText(unitFt, new Point(px + plaqueW - 28.0, py + 31.0));
+                dc.DrawText(unitFt, new Point(px + plaqueW - 28.0, py + 36.0));
             }
 
             // Delta arrow indicator (▲ gold / ▼ coral) during 300ms pop
@@ -679,7 +727,7 @@ namespace UltimateKtv
                     : Color.FromArgb((byte)(255 * deltaAlpha), 251, 113, 133);
                 var arrowFt = new FormattedText(arrow, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                     UiTypeface, 13.0, new SolidColorBrush(arrowColor), dpi);
-                dc.DrawText(arrowFt, new Point(px + plaqueW - 28.0, py + 11.0));
+                dc.DrawText(arrowFt, new Point(px + plaqueW - 28.0, py + 14.0));
             }
         }
 

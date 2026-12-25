@@ -28,6 +28,9 @@ namespace UltimateKtv
 
         private YoutubeDownloadQueue CreateYoutubeQueue()
         {
+            string cacheDir = YoutubeCacheDir();
+            _ = Task.Run(() => CleanupOrphanYoutubeTempFiles(cacheDir));
+
             var queue = new YoutubeDownloadQueue(new YtDlpDownloader(_youtube), YoutubeCacheDir);
             queue.Changed += (_, _) => YoutubeQueue_Changed();
             queue.Progress += YoutubeQueue_Progress;
@@ -42,6 +45,61 @@ namespace UltimateKtv
         {
             string cacheDir = SettingsManager.Instance.CurrentSettings.YoutubeDownloadDir;
             return Path.IsPathRooted(cacheDir) ? cacheDir : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, cacheDir);
+        }
+
+        private static readonly string[] OrphanYoutubeTempPatterns = { "*.part", "*.ytdl", "*.tmp.m4a" };
+        private static readonly TimeSpan OrphanYoutubeTempMaxAge = TimeSpan.FromMinutes(10);
+
+        /// <summary>清除 YouTube 下載目錄中超過 10 分鐘未更新的孤兒暫存檔 (*.part, *.ytdl, *.tmp.m4a)，略過使用中或鎖定檔案。</summary>
+        internal static void CleanupOrphanYoutubeTempFiles(string? targetDir = null)
+        {
+            try
+            {
+                string cacheDir = string.IsNullOrWhiteSpace(targetDir) ? YoutubeCacheDir() : targetDir;
+                if (string.IsNullOrWhiteSpace(cacheDir) || !Directory.Exists(cacheDir))
+                    return;
+
+                DateTime cutoffUtc = DateTime.UtcNow - OrphanYoutubeTempMaxAge;
+                int deleted = 0;
+
+                foreach (string pattern in OrphanYoutubeTempPatterns)
+                {
+                    string[] files;
+                    try
+                    {
+                        files = Directory.GetFiles(cacheDir, pattern, SearchOption.TopDirectoryOnly);
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    foreach (string file in files)
+                    {
+                        try
+                        {
+                            if (File.GetLastWriteTimeUtc(file) < cutoffUtc)
+                            {
+                                File.Delete(file);
+                                deleted++;
+                            }
+                        }
+                        catch
+                        {
+                            // 略過使用中／被鎖定的檔案，避免影響進行中的下載或轉檔
+                        }
+                    }
+                }
+
+                if (deleted > 0)
+                {
+                    AppLogger.Log($"YouTube: Cleaned up {deleted} orphan temp file(s) from '{cacheDir}'.");
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.LogError("YouTube: Failed to clean up orphan temp files", ex);
+            }
         }
 
         public object GetYoutubeDownloadQueueStatus()
@@ -255,6 +313,9 @@ namespace UltimateKtv
                 {
                     UpdateSearchWords(true, resetPage: false);
                 }
+
+                string cacheDir = YoutubeCacheDir();
+                _ = Task.Run(() => CleanupOrphanYoutubeTempFiles(cacheDir));
             }
             catch (Exception ex)
             {

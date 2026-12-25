@@ -357,7 +357,7 @@
                         </Border>
                     </Grid>
 
-                    <!-- Row 2.6: YouTube Pure Background Mode -->
+                    <!-- Row 2.6: YouTube Pure Background Mode + Stage Theme -->
                     <Grid Margin="0,2">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -378,6 +378,29 @@
                                 <ToggleButton Name="YoutubePureBackgroundModeToggle" Grid.Column="1"
                                              Style="{StaticResource ThemedSwitchToggleButton}"
                                              VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Column="2" Background="{DynamicResource MaterialDesignCardBackground}"
+                                Padding="8" CornerRadius="{StaticResource RadiusXSmall}" Effect="{DynamicResource MaterialDesignShadowDepth1}">
+                            <Grid Height="50">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="舞台背景主題" FontSize="{StaticResource OptionsItemLabelFontSize}" FontWeight="SemiBold"
+                                          VerticalAlignment="Center" Foreground="{DynamicResource MaterialDesignBody}"
+                                          ToolTip="純淨背景模式下使用的舞台背景視覺主題"/>
+                                <ComboBox x:Name="YoutubeStageThemeComboBox" Grid.Column="1"
+                                         Width="190" Height="40"
+                                         FontSize="{StaticResource OptionsItemButtonFontSize}"
+                                         Foreground="{DynamicResource MaterialDesignBody}"
+                                         VerticalAlignment="Center"
+                                         VerticalContentAlignment="Center">
+                                    <ComboBoxItem Content="深邃純黑" Tag="dark"/>
+                                    <ComboBoxItem Content="星海夜空" Tag="starry"/>
+                                    <ComboBoxItem Content="演唱會微光" Tag="concert"/>
+                                </ComboBox>
                             </Grid>
                         </Border>
                     </Grid>

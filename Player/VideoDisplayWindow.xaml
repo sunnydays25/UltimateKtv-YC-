@@ -46,6 +46,10 @@
                            FontWeight="Bold"
                            Margin="0,6,0,0"
                            HorizontalAlignment="Center" />
+                <StackPanel x:Name="ScoreSummaryHeatmapHost"
+                            Margin="0,16,0,0"
+                            Width="600"
+                            Visibility="Collapsed" />
             </StackPanel>
         </Border>
         
@@ -186,6 +190,27 @@
                         Padding="16,8"
                         Cursor="Hand" />
             </StackPanel>
+        </Border>
+
+        <!-- Subtitle Delay Toast (non-intrusive, bottom-center above lyrics) -->
+        <Border x:Name="SubtitleDelayToastBorder"
+                Panel.ZIndex="118"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Bottom"
+                Margin="0,0,0,185"
+                Background="#E0101626"
+                BorderBrush="#FF38BDF8"
+                BorderThickness="1.5"
+                CornerRadius="18"
+                Padding="20,9"
+                IsHitTestVisible="False"
+                Visibility="Collapsed">
+            <TextBlock x:Name="SubtitleDelayToastText"
+                       Text=""
+                       Foreground="#FFF0F9FF"
+                       FontFamily="Microsoft JhengHei"
+                       FontSize="20"
+                       FontWeight="Bold" />
         </Border>
 
         <!-- LRC Display -->
