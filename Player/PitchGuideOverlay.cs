@@ -115,6 +115,25 @@ namespace UltimateKtv
             InvalidateVisual();
         }
 
+        public PitchGuideRibbonElement CreateDetachedSnapshot(double width, double height)
+        {
+            var copy = new PitchGuideRibbonElement
+            {
+                Width = width,
+                Height = height,
+                LookbackMs = LookbackMs,
+                LookaheadMs = LookaheadMs,
+                _minMidi = _minMidi,
+                _maxMidi = _maxMidi,
+                _currentTimeMs = _currentTimeMs,
+                _keyShiftSemitones = _keyShiftSemitones,
+                _score = _score
+            };
+            copy._reference.AddRange(_reference);
+            foreach (var item in _singerTrail) copy._singerTrail.Enqueue(item);
+            return copy;
+        }
+
         protected override void OnRender(DrawingContext dc)
         {
             double w = ActualWidth > 0 ? ActualWidth : Width;
@@ -277,9 +296,10 @@ namespace UltimateKtv
                     _lastOverlayTickMs = now;
                     double w = _ribbon.ActualWidth > 0 ? _ribbon.ActualWidth : (_ribbon.Width > 0 ? _ribbon.Width : 760.0);
                     double h = _ribbon.ActualHeight > 0 ? _ribbon.ActualHeight : (_ribbon.Height > 0 ? _ribbon.Height : 110.0);
-                    _ribbon.Measure(new Size(w, h));
-                    _ribbon.Arrange(new Rect(0, 0, w, h));
-                    _activeItem = _tvOverlay.ShowStatic(_ribbon, OverlaySlot);
+                    var detached = _ribbon.CreateDetachedSnapshot(w, h);
+                    var prev = _activeItem;
+                    _activeItem = _tvOverlay.ShowDetached(detached, w, _ribbon, new Vector(0, 0));
+                    if (prev != null) _tvOverlay.Remove(prev);
                 }
             }
         }
