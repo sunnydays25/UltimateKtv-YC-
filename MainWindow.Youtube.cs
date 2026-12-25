@@ -125,6 +125,15 @@ namespace UltimateKtv
             HttpServer.BroadcastEvent("YoutubeProgress", new { videoId = e.Job.VideoId, percentage = e.Percentage, status });
         }
 
+        private void SearchWords_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.Enter && YoutubeSearchBtn.Visibility == Visibility.Visible)
+            {
+                e.Handled = true;
+                YoutubeSearchBtn_Click(sender, new RoutedEventArgs());
+            }
+        }
+
         private async void YoutubeQueue_Completed(object? sender, YoutubeDownloadCompletedEventArgs e)
         {
             if (e.Job.Tag is not SongDisplayItem song) return;

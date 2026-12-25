@@ -1699,6 +1699,7 @@
                                                  Width="260" FontSize="{DynamicResource BottomButtonFontSize}" Margin="0,0,8,0" 
                                                  MaxLength="20"
                                                  TextChanged="SearchWords_TextChanged"
+                                                 KeyDown="SearchWords_KeyDown"
                                                  CaretBrush="{StaticResource BrushTextMain}">
                                             <TextBox.Style>
                                                 <Style TargetType="TextBox">

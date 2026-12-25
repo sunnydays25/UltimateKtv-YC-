@@ -16,8 +16,6 @@
     <!-- Whisper.net 提供 MIT 授權的 whisper.cpp .NET 綁定，支援 CPU / Vulkan / CUDA 自動降級 -->
     <PackageReference Include="Whisper.net" Version="1.9.6" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
-    <!-- 簡轉繁（s2twp）純 C# 詞庫套件 -->
-    <PackageReference Include="OpenCCNET" Version="1.1.0" />
   </ItemGroup>
 
 </Project>

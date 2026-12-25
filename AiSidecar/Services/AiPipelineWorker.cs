@@ -5,8 +5,8 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Newtonsoft.Json;
-using OpenCCNET;
 using UltimateKtv.AiSidecar.Models;
 
 namespace UltimateKtv.AiSidecar.Services;
@@ -83,7 +83,7 @@ public sealed class AiPipelineWorker : IDisposable
                 {
                     int durationMs = (int)((job.DurationSeconds ?? 240) * 1000);
                     var traditionalLines = lrc.SyncedLines
-                        .Select(x => new LrcLineEntry(x.TimeMs, ZhConverter.HansToTW(x.Text)))
+                        .Select(x => new LrcLineEntry(x.TimeMs, ToTraditionalChinese(x.Text)))
                         .ToList();
                     var aligned = LyricsAligner.AlignSyncedLrcWithWhisper(traditionalLines, Array.Empty<WordTimestamp>(), durationMs);
                     if (AssGenerator.WriteAssIfAllowed(job.VideoPath, job.Title, aligned, isVerified: true, job.ForceOverwriteAss, out _))
@@ -117,6 +117,29 @@ public sealed class AiPipelineWorker : IDisposable
         {
             throw new InvalidOperationException($"ffmpeg 解碼失敗 (ExitCode={proc.ExitCode})。");
         }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int LCMapStringEx(
+        string lpLocaleName,
+        uint dwMapFlags,
+        string lpSrcStr,
+        int cchSrc,
+        char[]? lpDestStr,
+        int cchDest,
+        IntPtr lpVersionInformation,
+        IntPtr lpReserved,
+        IntPtr sortHandle);
+
+    private static string ToTraditionalChinese(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return text;
+        const uint LCMAP_TRADITIONAL_CHINESE = 0x04000000;
+        int len = LCMapStringEx("zh-TW", LCMAP_TRADITIONAL_CHINESE, text, text.Length, null, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        if (len <= 0) return text;
+        var buffer = new char[len];
+        int written = LCMapStringEx("zh-TW", LCMAP_TRADITIONAL_CHINESE, text, text.Length, buffer, len, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        return written > 0 ? new string(buffer, 0, written) : text;
     }
 
     public static HardwareProfile DetectHardware()
