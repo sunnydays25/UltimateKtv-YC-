@@ -66,11 +66,19 @@ public static class AssGenerator
             // 奇偶行交替顯示於上方 (KtvTop) 與下方 (KtvBottom)
             string style = (i % 2 == 0) ? "KtvTop" : "KtvBottom";
 
-            // 前奏（第一句）或長間奏（距上一句結束超過 5 秒）：提前 4 秒顯示待命歌詞 + 4 秒倒數符號 ● ● ● ●
+            // 音樂一開始（0.5s）就讓第 1 句與第 2 句提前出現在畫面上待命；長間奏（>5s）提前 4 秒待命
             bool isLongIntroOrGap = (i == 0 && line.StartMs >= 4000) || (i > 0 && line.StartMs - prevLineEnd >= 5000);
-            int leadInMs = isLongIntroOrGap
-                ? Math.Min(4000, Math.Max(0, line.StartMs))
-                : Math.Min(1200, Math.Max(0, line.StartMs));
+            int displayStart;
+            if (i <= 1 && line.StartMs > 500)
+            {
+                displayStart = 500; // 音樂一出來立刻顯示第 1、2 句待命
+            }
+            else
+            {
+                int leadIn = isLongIntroOrGap ? Math.Min(4000, line.StartMs) : Math.Min(1500, line.StartMs);
+                displayStart = Math.Max(0, line.StartMs - leadIn);
+            }
+            int leadInMs = Math.Max(0, line.StartMs - displayStart);
 
             if (isLongIntroOrGap && line.StartMs >= 4000)
             {
@@ -78,12 +86,11 @@ public static class AssGenerator
                 {
                     int bStart = line.StartMs - beat * 1000;
                     int bEnd = bStart + 1000;
-                    string dots = new string('●', beat);
+                    string dots = string.Join(" ", new string('●', beat).ToCharArray());
                     sb.AppendLine($"Dialogue: 1,{FormatAssTime(bStart)},{FormatAssTime(bEnd)},KtvCountdown,,0,0,0,,{dots}");
                 }
             }
 
-            int displayStart = line.StartMs - leadInMs;
             int displayEnd = line.EndMs + 250;
             prevLineEnd = line.EndMs;
 

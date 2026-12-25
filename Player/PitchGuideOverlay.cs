@@ -241,11 +241,11 @@ namespace UltimateKtv
                 prevT = pt.TimeMs;
             }
 
-            // 6. Score & mode badge (top-right)
+            // 6. Score & mode badge (top-right): show "--" until mic singing is actually scored
             if (_score != null)
             {
                 string modeTag = _score.Mode == PitchScoringMode.Fun ? "歡唱" : "練歌";
-                string text = $"{modeTag}  {_score.CurrentScore:F0} 分";
+                string text = _score.ScoredFrames > 0 ? $"{modeTag}  {_score.CurrentScore:F0} 分" : $"{modeTag}  --";
                 var ft = new FormattedText(
                     text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
                     ScoreTypeface, 18.0, Brushes.White, dpi);
@@ -331,8 +331,11 @@ namespace UltimateKtv
                 if (now - _lastOverlayTickMs >= MinOverlayRefreshMs)
                 {
                     _lastOverlayTickMs = now;
-                    double w = _ribbon.ActualWidth > 0 ? _ribbon.ActualWidth : (_ribbon.Width > 0 ? _ribbon.Width : 760.0);
-                    double h = _ribbon.ActualHeight > 0 ? _ribbon.ActualHeight : (_ribbon.Height > 0 ? _ribbon.Height : 110.0);
+                    double parentW = (_ribbon.Parent as FrameworkElement)?.ActualWidth ?? 0;
+                    double w = parentW > 100
+                        ? Math.Max(300.0, parentW - _ribbon.Margin.Left - _ribbon.Margin.Right)
+                        : (_ribbon.ActualWidth > 0 ? _ribbon.ActualWidth : 1200.0);
+                    double h = _ribbon.ActualHeight > 0 ? _ribbon.ActualHeight : (_ribbon.Height > 0 ? _ribbon.Height : 155.0);
                     var detached = _ribbon.CreateDetachedSnapshot(w, h);
                     var prev = _activeItem;
                     _activeItem = _tvOverlay.ShowDetached(detached, w, _ribbon, new Vector(0, 0));
