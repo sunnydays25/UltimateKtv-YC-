@@ -26,6 +26,7 @@ public static class AssGenerator
         Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
         Style: KtvTop,微軟正黑體,96,&H0000D7FF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,3,1,120,120,160,1
         Style: KtvBottom,微軟正黑體,96,&H0000D7FF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,3,3,120,120,55,1
+        Style: KtvCountdown,微軟正黑體,54,&H0000D7FF,&H0000D7FF,&H00000000,&H80000000,-1,0,0,0,100,100,8,0,1,4,2,1,120,120,265,1
 
         [Events]
         Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -56,16 +57,35 @@ public static class AssGenerator
         string statusTag = isVerified ? "LRCLIB+Whisper Aligned" : "Whisper Unverified";
         sb.AppendLine(string.Format(HeaderTemplate, EscapeHeader(title), statusTag));
 
+        int prevLineEnd = 0;
         for (int i = 0; i < lines.Count; i++)
         {
             var line = lines[i];
             if (line.Words.Count == 0) continue;
 
-            // 奇偶行交替顯示於上方 (KtvTop) 與下方 (KtvBottom)，提前 600ms 進場方便看詞
+            // 奇偶行交替顯示於上方 (KtvTop) 與下方 (KtvBottom)
             string style = (i % 2 == 0) ? "KtvTop" : "KtvBottom";
-            int leadInMs = Math.Min(600, Math.Max(0, line.StartMs));
+
+            // 前奏（第一句）或長間奏（距上一句結束超過 5 秒）：提前 4 秒顯示待命歌詞 + 4 秒倒數符號 ● ● ● ●
+            bool isLongIntroOrGap = (i == 0 && line.StartMs >= 4000) || (i > 0 && line.StartMs - prevLineEnd >= 5000);
+            int leadInMs = isLongIntroOrGap
+                ? Math.Min(4000, Math.Max(0, line.StartMs))
+                : Math.Min(1200, Math.Max(0, line.StartMs));
+
+            if (isLongIntroOrGap && line.StartMs >= 4000)
+            {
+                for (int beat = 4; beat >= 1; beat--)
+                {
+                    int bStart = line.StartMs - beat * 1000;
+                    int bEnd = bStart + 1000;
+                    string dots = new string('●', beat);
+                    sb.AppendLine($"Dialogue: 1,{FormatAssTime(bStart)},{FormatAssTime(bEnd)},KtvCountdown,,0,0,0,,{dots}");
+                }
+            }
+
             int displayStart = line.StartMs - leadInMs;
             int displayEnd = line.EndMs + 250;
+            prevLineEnd = line.EndMs;
 
             var karaokeText = new StringBuilder();
             if (leadInMs > 0)

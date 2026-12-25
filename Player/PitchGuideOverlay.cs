@@ -275,6 +275,10 @@ namespace UltimateKtv
                 if (now - _lastOverlayTickMs >= MinOverlayRefreshMs)
                 {
                     _lastOverlayTickMs = now;
+                    double w = _ribbon.ActualWidth > 0 ? _ribbon.ActualWidth : (_ribbon.Width > 0 ? _ribbon.Width : 760.0);
+                    double h = _ribbon.ActualHeight > 0 ? _ribbon.ActualHeight : (_ribbon.Height > 0 ? _ribbon.Height : 110.0);
+                    _ribbon.Measure(new Size(w, h));
+                    _ribbon.Arrange(new Rect(0, 0, w, h));
                     _activeItem = _tvOverlay.ShowStatic(_ribbon, OverlaySlot);
                 }
             }

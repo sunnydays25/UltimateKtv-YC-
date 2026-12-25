@@ -171,7 +171,7 @@ namespace UltimateKtv
 
             if (TvOverlay.IsComposited)
             {
-                ScoreSummaryBanner.Visibility = Visibility.Hidden;
+                ScoreSummaryBanner.Visibility = Visibility.Visible;
                 ScoreSummaryBanner.UpdateLayout();
                 _scoreSummaryOverlay = TvOverlay.ShowStatic(ScoreSummaryBanner, "pitch-score-summary");
             }
