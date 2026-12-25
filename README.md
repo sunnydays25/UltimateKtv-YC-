@@ -2,7 +2,9 @@
 
 **繁體中文** | [English](README.en.md)
 
-UltimateKtv 是一套針對 Windows 平台開發的專業 KTV 點歌與播放系統，支援雙螢幕獨立顯示、手機網頁端遠端點歌、YouTube 線上影音搜索播放以及硬體加速解碼等多項進階功能，為家庭娛樂提供完整的解決風格。
+UltimateKtv 是一套針對 Windows 平台開發的專業 KTV 點歌與播放系統，支援雙螢幕獨立顯示、手機網頁端遠端點歌、YouTube 線上影音搜索播放以及硬體加速解碼等多項進階功能，為家庭娛樂提供完整的解決方案。
+
+> 本倉庫 (**UltimateKtv-YC-**) 為 **[JordanChiang/UltimateKtv](https://github.com/JordanChiang/UltimateKtv)** 的分支強化版，整合 AI 逐字歌詞對齊、即時音準導引與計分、對唱選角與純淨舞台主題等功能，並保留對上游專案及 **[JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr)** 的完整致謝與 MIT 授權。
 
 ## 功能簡介 (Features)
 
@@ -29,6 +31,16 @@ UltimateKtv 是一套針對 Windows 平台開發的專業 KTV 點歌與播放系
 - **對唱／合唱多色歌詞與雙端互動選角**：智慧辨識男女對唱、合唱及任意雙歌手名稱標記（如歌手 A / 歌手 B / 合唱），以專屬雙色與合唱色區分歌詞段落；除電視畫面開場互動選角外，手機網頁遙控端亦會於對唱曲目自動浮現合唱選角列（全部伴唱／指定角色），隨時切換並自動聯動原唱／伴唱輔助。
 - **YouTube 純淨舞台主題與檔案管理強化**：支援 YouTube 純淨背景模式（隱藏原片內嵌字幕／雜訊干擾，凸顯動態歌詞）並提供三款可選**舞台背景主題**（深邃純黑、星海夜空、演唱會微光）即時切換；具備啟動載入點播紀錄、更名與刪除連帶清理衍生檔，以及中斷殘留暫存檔（`*.part` / `*.ytdl` / `*.tmp.m4a`）自動清理機制。
 - **即時音準導引、演唱音名徽章與 3D 樂句熱力圖結算卡**：電視畫面即時繪製膠囊式參考音高導引帶與演唱游標，右上角破框 3D 霓虹玻璃計分牌即時顯示「你的音」目前演唱音名徽章（如 `A3`、`C4`）並搭配動態評語爆發特效（`PERFECT!!` / `GREAT!` / `GOOD` / `COMBO` 連擊粒子）；曲終呈現大型 3D 總結算等級卡（`SSS` ~ `C`、音準、完成度、最高連擊），內建水平**樂句音準熱力圖 (Phrase Heatmap)** 與**最弱樂句時間點教練建議**。
+
+### 功能完整度與外部需求說明 (Completeness & Requirements)
+
+- **AI 模型權重不包含於原始碼或 Release 壓縮檔**：
+  - Whisper 語音辨識模型 (`ggml-small-q5_1.bin`) 不隨倉庫或發行包散布；首次執行本地轉錄時將自動下載至 `AiSidecar\Models\`（或由使用者自行放入），CPU 推論速度依電腦 CPU 與可用記憶體而異。
+  - HT-Demucs 人聲分離模型 (`htdemucs.onnx`) 為**選擇性**元件，不隨倉庫或發行包散布；未提供模型或記憶體低於安全門檻時，自動退回即時分頻消人聲（L−R）與原音音準分析，不影響點歌播放。如需啟用可自行放入 `AiSidecar\Models\` 或設定環境變數 `KTV_HTDEMUCS_URL`。
+- **加歌程式 SongMgr (`CrazyKTV_SongMgr.exe`)**：原始碼倉庫不含 SongMgr；GitHub Release 發行包會自動併入上游 [JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr) 最新發行版本（`update.json` 亦保留自動補齊與更新機制）。與 `CrazySong.db` SQLite 歌庫完全相容（但若直接在 SongMgr 內更名／刪除 YouTube 歌曲，不會同步清理 `.ass` / `.pitch` / `.ai.json` / `.inst.m4a` 等 AI 衍生檔，建議於 UltimateKtv 內操作）。
+- **`libmpv-2.dll`**：因超過 GitHub 單檔限制不放進 repo，建置 / CI 時透過 `Tools/Get-Libmpv.ps1` 自上游 `JordanChiang/UltimateKtv` 的 `deps-libmpv` 發行版下載，並已打包進本專案 Release 壓縮檔（`Codec/` 與 `Codec_x86/`）。
+- **`AiSidecar` 元件**：Release 會以獨立選擇性元件 `UltimateKtv_AiSidecar_<版本>.zip`（x64）打包並納入完整包，已排除 `DirectML.Debug.*`、`*.pdb` 與模型權重以保持壓縮檔精簡。
+- **已知限制 / 未來可強化項目**：`starry` 與 `concert` 舞台背景目前採用輕量 `lavfi drawbox` 幾何光帶效果；尚未實作獨立的樂句循環慢速練唱模式；CI 自動測試目前針對 x64 執行 AI 單元測試。
 
 ---
 
@@ -141,8 +153,9 @@ UltimateKtv 是一套針對 Windows 平台開發的專業 KTV 點歌與播放系
 | `WebDefaultNumOrder` | 手機網頁開啟時直接進入「編號點歌」 |
 | `VisualSingerStyle` / `SingerPhotoPath` / `VisualSingerNameFontSize` | 歌星照片顯示、照片目錄與歌星姓名字體大小 |
 | `HighQualityYoutube` / `YoutubeDefaultNoVocal` | YouTube 優先下載高畫質、預設消除人聲 |
+| `YoutubePureBackgroundMode` / `YoutubeStageTheme` | YouTube 純淨舞台背景模式與主題 (`dark` 深邃純黑 / `starry` 星海夜空 / `concert` 演唱會微光) |
 | `YoutubeSearchCount` / `YoutubeDownloadDir` | YouTube 搜尋筆數 (10 - 100) 與下載目錄 |
-| `GitHubRepoUrl` | 檢查更新使用的 GitHub 倉庫 (格式: `Owner/Repo`) |
+| `GitHubRepoUrl` | 檢查更新使用的 GitHub 倉庫 (格式: `Owner/Repo`，預設 `sunnydays25/UltimateKtv-YC-`) |
 
 **跑馬燈與提示**
 
@@ -212,7 +225,7 @@ Tools\  Languages\  wwwroot\                兩者共用
 powershell -ExecutionPolicy Bypass -File scripts\pack-release.ps1 -PublishDir <發佈資料夾>
 ```
 
-會輸出 `update.json` (更新清單)、各元件 zip (`UltimateKtv_App_*`、`Codec_*`、`Codec_x86_*`、`Tools_*`) 與完整安裝包 (`UltimateKtv_<版本>.zip`)。
+會輸出 `update.json` (更新清單)、各元件 zip (`UltimateKtv_App_*`、`Codec_*`、`Codec_x86_*`、`Tools_*`、`AiSidecar_*`、`SongMgr_*`) 與完整安裝包 (`UltimateKtv_<版本>.zip`)。
 
 > **一起發佈 SongMgr (加歌程式，可選)**：先把 SongMgr 的發佈內容也複製進同一個發佈資料夾 (`CrazyKTV_SongMgr.exe` 與 `SQLite.Interop.dll` 攤在根目錄、資料在 `SongMgr\`)，腳本就會多產生一包 `SongMgr_*.zip` 元件。SongMgr 與 UltimateKtv 共用 `Codec_x86\`、`Tools\` (版本相容時不必重複放；SongMgr 需要的額外工具如 `ffplay`/`ffprobe` 再併入 `Tools\`)。沒有複製 SongMgr 時該元件會自動略過，照常只發 UltimateKtv。與上一版清單相同的元件不會重新打包、直接沿用舊 Release 的下載網址，所以 Codec / Tools 沒變時只需上傳主程式那一包；也因此**舊 Release 的附檔不能刪除**。建立 tag 為版本號的 Release 時，`update.json` 與完整包一定要上傳。沒有 `update.json` 的舊 Release 會退回下載完整包。
 
@@ -277,6 +290,6 @@ powershell -ExecutionPolicy Bypass -File scripts\pack-release.ps1 -PublishDir <�
 
 ## 授權 (License)
 
-UltimateKtv 本身的原始碼以 [MIT License](LICENSE) 授權。
+UltimateKtv 本身的原始碼以 [MIT License](LICENSE) 授權 (`Copyright (c) 2026 JordanChiang`)。
 
-隨附的第三方元件 (`Codec/`、`Codec_x86/`、`Tools/` 與 NuGet 套件) 各依其授權條款散布，例如 LAV Filters 為 GPL-2.0 (見 `Codec/COPYING`)。
+本分支基於上游 [JordanChiang/UltimateKtv](https://github.com/JordanChiang/UltimateKtv) 開發，並於 Release 整合 [JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr)。隨附的第三方元件 (`Codec/`、`Codec_x86/`、`Tools/` 與 NuGet 套件) 各依其授權條款散布，完整清單與說明請見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)（例如 LAV Filters 為 GPL-2.0，見 `Codec/COPYING`）。

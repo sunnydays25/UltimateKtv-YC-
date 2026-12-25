@@ -1,11 +1,10 @@
 name: Release
 
-# 推送版本號 tag (例如 2.0.5) 時，自動發佈 x64 + x86 到 GitHub Release。
-#   Phase 1：發佈主程式 (x64/x86) + Updater + StyleSimulator，打包元件 zip + update.json。
+# 推送版本號 tag (例如 2.1.0) 時，自動執行單元測試並發佈完整套件至 GitHub Release。
+#   Phase 1：執行主程式與 AI 單元測試，發佈主程式 (x64/x86) + Updater + StyleSimulator + AiSidecar (x64)。
 #   Phase 2：抓 SongMgr (JordanChiang/SongMgr) 最新 release 的 App 包併入 (Codec_x86/Tools 共用本體的)。
-#   Phase 3：把 exe 送 VirusTotal，結果寫在 run Summary 並存到 vt-reports 分支，Release notes 附上分支上報告的連結 (需 VT_API_KEY secret；失敗不中斷發佈)。
-# 手動觸發可勾 dry_run 試跑：照常 build/打包，並照樣跑 VirusTotal，但不建立或更動任何 Release；
-# VT 結果改寫進該 run 的 Summary 頁、附檔上傳為 workflow artifact (用來確認新 code commit 的 VT 掃描與產出)。
+#   Phase 3：打包各元件 zip (含 AiSidecar 與 SongMgr)、完整安裝包與 update.json，並上傳至 GitHub Release。
+#   Phase 4：若已設定 VT_API_KEY secret，將 exe 送 VirusTotal 掃描並記錄結果 (未設定或失敗不中斷發佈)。
 on:
   push:
     tags:
@@ -13,10 +12,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '要發佈的版本號 tag (例如 2.0.5)'
+        description: '要發佈的版本號 tag (例如 2.1.0)'
         required: true
       dry_run:
-        description: '試跑：build/打包 + VirusTotal (結果寫在 run Summary)，但不建立或更動 Release；附檔上傳為 artifact'
+        description: '試跑：測試/build/打包 (+ VirusTotal)，不建立或更動 Release；附檔上傳為 workflow artifact'
+        type: boolean
+        default: false
+      no_reuse:
+        description: '不沿用上一版元件，強制重新打包所有元件 zip (2.1.0 會自動啟用)'
         type: boolean
         default: false
 
@@ -29,10 +32,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Setup .NET 8
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
 
@@ -44,10 +47,16 @@ jobs:
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "發佈 tag: $tag"
 
-      # libmpv-2.dll 不在 repo (超過 GitHub 單檔上限)。csproj 的 FetchLibmpv 是 ContinueOnError，
-      # 且在 dotnet publish 下，它「下載後動態加入的 Content」不保證會被帶進 publish。
-      # 因此在發佈前明確下載到 Codec\ / Codec_x86\：檔案先在磁碟上，publish 的靜態 Content glob
-      # 就會帶上它；下載失敗也在這一步大聲報錯 (x86 鎖 20260412，版本/雜湊由 Get-Libmpv.ps1 固定)。
+      - name: 執行單元測試 (主程式 + AI)
+        shell: pwsh
+        run: |
+          dotnet test Tests/UltimateKtv.Tests/UltimateKtv.Tests.csproj -p:Platform=x64 --filter "Category!=Network" --nologo -v minimal
+          if ($LASTEXITCODE -ne 0) { throw "主程式單元測試失敗 (exit $LASTEXITCODE)" }
+          dotnet test Tests/UltimateKtv.AiTests/UltimateKtv.AiTests.csproj -c Release --nologo -v minimal
+          if ($LASTEXITCODE -ne 0) { throw "AI 單元測試失敗 (exit $LASTEXITCODE)" }
+
+      # libmpv-2.dll 不在 repo (超過 GitHub 單檔上限)。明確下載到 Codec\ / Codec_x86\：
+      # 檔案先在磁碟上，publish 的靜態 Content glob 就會帶上它。
       - name: 下載 libmpv
         shell: pwsh
         run: |
@@ -58,14 +67,11 @@ jobs:
           Write-Host ("libmpv 就緒: x64={0:N0} bytes, x86={1:N0} bytes" -f (Get-Item Codec/libmpv-2.dll).Length, (Get-Item Codec_x86/libmpv-2.dll).Length)
 
       # 發佈佈局與本機「VS 發佈」一致：x64 / x86 主程式 + Updater + StyleSimulator 都進同一個 publish\。
-      # 各專案的 FolderProfile.pubxml 已把 PublishDir 指向 publish\，x86 另外覆寫 Platform / RID。
       - name: 發佈主程式 x64
         shell: pwsh
         run: dotnet publish UltimateKtv.csproj -p:PublishProfile=FolderProfile --nologo -v minimal
 
-      # x86 關閉 ReadyToRun：x86 的 R2R 內嵌原生碼會觸發 BitDefender 系列的通用啟發式
-      # (Gen:Variant.Adware.Yogi，連帶 ALYac/Arcabit/Emsisoft/GData/eScan/VIPRE/CTX 共 8 家誤判)。
-      # 實測關掉後這 8 家全部 undetected；單檔發佈故不影響檔案佈局、只是 exe 小約 8MB、冷啟動略慢。x64 不受影響。
+      # x86 關閉 ReadyToRun：避免 BitDefender 等防毒引擎對 x86 R2R 原生碼的誤報。
       - name: 發佈主程式 x86
         shell: pwsh
         run: dotnet publish UltimateKtv.csproj -p:PublishProfile=FolderProfile -p:Platform=x86 -p:RuntimeIdentifier=win-x86 -p:PublishReadyToRun=false --nologo -v minimal
@@ -78,7 +84,18 @@ jobs:
         shell: pwsh
         run: dotnet publish StyleSimulator/UltimateKtv.StyleSimulator.csproj -p:PublishProfile=FolderProfile --nologo -v minimal
 
-      # Phase 2：SongMgr 以獨立 repo 的「最新 release」併入 (不在 CI 建置原始碼)。
+      - name: 發佈 AiSidecar (x64)
+        shell: pwsh
+        run: |
+          dotnet publish AiSidecar/UltimateKtv.AiSidecar.csproj -c Release -r win-x64 --self-contained false -o publish/AiSidecar --nologo -v minimal
+          if ($LASTEXITCODE -ne 0) { throw "AiSidecar 發佈失敗 (exit $LASTEXITCODE)" }
+          # 移除龐大的 DirectML 除錯庫與除錯符號，讓發佈包維持精簡
+          Get-ChildItem -Path publish/AiSidecar -Recurse -File |
+            Where-Object { $_.Name -like 'DirectML.Debug.*' -or $_.Extension -eq '.pdb' } |
+            Remove-Item -Force
+          Write-Host 'AiSidecar 發佈並清理完成。'
+
+      # Phase 2：SongMgr 以獨立 repo (JordanChiang/SongMgr) 的「最新 release」併入 (不在 CI 建置原始碼)。
       # 只取 App 包 (CrazyKTV_SongMgr.exe + SongMgr\)；Codec_x86\ / Tools\ 共用本體發佈的版本。
       - name: 併入 SongMgr 最新 release
         shell: pwsh
@@ -92,8 +109,7 @@ jobs:
           Expand-Archive -Path $zip.FullName -DestinationPath publish -Force
           Write-Host "已併入 SongMgr: $($zip.Name)"
 
-      # FetchLibmpv 是 ContinueOnError，下載失敗不會讓 build 失敗，必須在這裡把關，
-      # 否則會發出一個缺 libmpv、無法播放的 release。
+      # 把關所有必要產出，避免發出缺檔或無法播放的 release。
       - name: 驗證發佈產出完整
         shell: pwsh
         run: |
@@ -101,6 +117,8 @@ jobs:
             'publish/UltimateKtv.exe',
             'publish/UltimateKtv_x86.exe',
             'publish/UltimateKtv.Updater.exe',
+            'publish/StyleSimulator.exe',
+            'publish/AiSidecar/UltimateKtv.AiSidecar.exe',
             'publish/Codec/libmpv-2.dll',
             'publish/Codec_x86/libmpv-2.dll',
             'publish/runtimes/win-x64/native/e_sqlite3.dll',
@@ -110,6 +128,8 @@ jobs:
             'publish/Tools/yt-dlp.exe',
             'publish/Tools/yt-dlp_x86.exe',
             'publish/Tools/ffmpeg.exe',
+            'publish/Tools/ffplay.exe',
+            'publish/Tools/ffprobe.exe',
             'publish/CrazyKTV_SongMgr.exe',
             'publish/SongMgr/CrazySongMgr.mdb'
           )
@@ -117,13 +137,21 @@ jobs:
           if ($missing) { throw "發佈產出缺檔:`n$($missing -join "`n")" }
           Write-Host "發佈產出檢查通過。"
 
-      - name: 打包 Release 附檔 (元件 zip + update.json)
+      - name: 打包 Release 附檔 (元件 zip + 完整包 + update.json)
         shell: pwsh
-        run: ./scripts/pack-release.ps1 -PublishDir publish -Tag ${{ steps.ver.outputs.tag }}
+        run: |
+          $tag = '${{ steps.ver.outputs.tag }}'
+          $noReuse = ('${{ github.event.inputs.no_reuse }}' -eq 'true') -or ($tag -eq '2.1.0')
+          if ($noReuse) {
+            Write-Host "啟用 -NoReuse：將重新打包所有元件 zip。"
+            ./scripts/pack-release.ps1 -PublishDir publish -Tag $tag -NoReuse
+          } else {
+            ./scripts/pack-release.ps1 -PublishDir publish -Tag $tag
+          }
 
       - name: 建立 GitHub Release 並上傳附檔
         if: ${{ github.event.inputs.dry_run != 'true' }}
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: ${{ steps.ver.outputs.tag }}
@@ -131,11 +159,7 @@ jobs:
           fail_on_unmatched_files: true
           generate_release_notes: true
 
-      # Phase 3：exe 送 VirusTotal。結果一律寫進該 run 的 Summary 頁；
-      # 正式發佈 (非 dry_run) 時另外存成 vt-reports 分支的 <tag>.md，Release notes 附上它的連結。錯誤 (無 key / 逾時 / 速率限制) 都不中斷。
-      # 注意：VT 上傳會讓檔案對 VT 使用者可見；dry_run 掃的是未發佈 build，等於提前公開 (內容與正式發佈幾乎一樣)。
-      # HA gate：對照 scripts/vt-baseline.json 白名單，只在某 exe 出現白名單以外的新命中時，
-      # 在 Summary 標記「建議送 Hybrid Analysis」並附上本機 scan.sh 指令 (不自動送)。
+      # Phase 4：若已設定 VT_API_KEY secret，將自家 exe 送 VirusTotal 掃描；未設定或失敗皆不中斷發佈。
       - name: VirusTotal 掃描
         continue-on-error: true
         shell: pwsh
@@ -145,11 +169,8 @@ jobs:
         run: |
           if (-not $env:VT_API_KEY) { Write-Host 'VT: 未設定 VT_API_KEY secret，略過。'; exit 0 }
           $vt = Join-Path $env:RUNNER_TEMP 'vt.md'
-          # 送 publish 根目錄所有自家 exe (UltimateKtv(.x86)/Updater/StyleSimulator/CrazyKTV_SongMgr…)；
-          # 新增 exe 會自動納入。Tools\ 下的第三方 ffmpeg/yt-dlp 不送 (非自家且部分 >32MB)。
           $exes = Get-ChildItem publish -Filter *.exe -File | Select-Object -ExpandProperty FullName
           Write-Host ("VT 掃描對象: " + (($exes | Split-Path -Leaf) -join ', '))
-          # -Baseline 啟用 HA gate (只標記、不自動送)；-FlagsOut 吐出是否有白名單外命中供 log
           $flags = Join-Path $env:RUNNER_TEMP 'vt-flags.json'
           ./scripts/vt-scan.ps1 -Files $exes -OutFile $vt -Baseline scripts/vt-baseline.json -FlagsOut $flags | Out-Null
           if (-not (Test-Path $vt)) { Write-Host 'VT: 無結果，略過。'; exit 0 }
@@ -158,11 +179,8 @@ jobs:
             if ($g.anyFlagged) { Write-Host ('VT gate: 有白名單外命中，建議送 HA -> ' + ($g.flagged -join ', ')) }
             else { Write-Host 'VT gate: 無白名單外命中，不需 HA。' }
           }
-          # 一律寫進該 run 的 Summary 頁 (dry_run 時這就是查看掃描結果的地方)
           Get-Content -Raw $vt | Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8
           if ('${{ github.event.inputs.dry_run }}' -eq 'true') { Write-Host 'VT: dry_run，結果只寫 Summary、不動 Release。'; exit 0 }
-          # 正式發佈：掃描結果存成 vt-reports 分支的 <tag>.md (Actions 的 run/Summary 在公開 repo 最多留 90 天，
-          # 分支上的檔案永久保留)，Release notes 只附它的連結。vt-reports 是孤兒分支，不含程式碼、不併回 master。
           $tag = '${{ steps.ver.outputs.tag }}'
           $reportUrl = '${{ github.server_url }}/${{ github.repository }}/blob/vt-reports/' + [uri]::EscapeDataString("$tag.md")
           $wt = Join-Path $env:RUNNER_TEMP 'vt-reports'
@@ -172,7 +190,6 @@ jobs:
             if ($LASTEXITCODE -eq 0) {
               git worktree add -B vt-reports $wt FETCH_HEAD
             } else {
-              # 第一次：建立孤兒分支
               git worktree add --detach $wt
               git -C $wt checkout --orphan vt-reports
               git -C $wt rm -rf --quiet .
@@ -203,7 +220,7 @@ jobs:
       # 試跑 (dry_run)：不動任何 Release，改把打包好的附檔上傳為 workflow artifact 供下載檢查。
       - name: 試跑：上傳附檔為 artifact
         if: ${{ github.event.inputs.dry_run == 'true' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: ReleaseAssets-${{ steps.ver.outputs.tag }}
           path: publish/ReleaseAssets/

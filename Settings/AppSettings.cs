@@ -135,8 +135,8 @@ namespace UltimateKtv
         /// <summary>YouTube 下載目錄的預設值 (程式目錄下的相對路徑)。</summary>
         public const string DefaultYoutubeDownloadDir = "YoutubeDownloads";
 
-        [Description("GitHub 更新網址: 設定自動更新檢查的 GitHub 倉庫 (格式: Owner/Repo)。 預設為 JordanChiang/UltimateKtv")]
-        public string GitHubRepoUrl { get; set; } = "JordanChiang/UltimateKtv";
+        [Description("GitHub 更新網址: 設定自動更新檢查的 GitHub 倉庫 (格式: Owner/Repo)。 預設為 sunnydays25/UltimateKtv-YC-")]
+        public string GitHubRepoUrl { get; set; } = "sunnydays25/UltimateKtv-YC-";
 
         [Description("語系點歌複選: 決定語系點歌時是否可以同時選擇多個語系。 true=開啟, false=關閉")]
         public bool IsLanguageMultiSelect { get; set; } = false;

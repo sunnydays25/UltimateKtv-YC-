@@ -4,6 +4,8 @@
 
 UltimateKtv is a karaoke (KTV) song-request and playback system for Windows. It runs a touch-friendly control console on one screen and full-screen video on a second screen (TV), lets guests request songs from their phones by scanning a QR code, and can turn almost any YouTube music video into a karaoke track by removing the lead vocal in real time.
 
+> **Attribution**: This repository (**UltimateKtv-YC-**) is a fork of **[JordanChiang/UltimateKtv](https://github.com/JordanChiang/UltimateKtv)** adding AI karaoke features (karaoke `.ass` lyrics alignment, live pitch guide & scoring, duet role selection, pure stage themes, and remote lyric sync nudge). Original code remains under the [MIT License](LICENSE) (`Copyright (c) 2026 JordanChiang`). GitHub Releases also bundle **[JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr)**.
+
 It works with song libraries in the CrazyKTV format (Access `CrazySong.mdb` or SQLite `CrazySong.db`).
 
 > The full user guide (settings, `settings.json` options, marquee templates, release packaging) is in the [Traditional Chinese README](README.md). This page covers the overview, installation and building.
@@ -24,6 +26,12 @@ It works with song libraries in the CrazyKTV format (Access `CrazySong.mdb` or S
 - **Visual effects**: flowing ambient background, glass panels and small animations; can be turned off in `themesettings.json`.
 - **Themes and languages**: customizable color themes (preview them live with `StyleSimulator.exe`); the interface is available in many languages (files in `Languages/`, and you can add your own).
 - **Automatic updates**: checks GitHub Releases and downloads only the components that changed (verified by SHA256). Your song library is never overwritten.
+- **AI karaoke enhancements**:
+  - Automatic `.ass` dual-line word-by-word karaoke lyrics via LRCLIB lookup (with Simplified/Traditional fallback) and local Whisper AI transcription/alignment (`AiSidecar`).
+  - Optional HT-Demucs ONNX vocal separation with memory-safety fallback to real-time stereo center-channel vocal removal.
+  - Duet / named-singer color-coded lyrics and remote Web UI role selector.
+  - Live capsule pitch guide, current sung note badge, 3D arcade combo effects, and end-of-song grade card with 16-block phrase heatmap and weakest-phrase hint.
+  - YouTube pure stage background mode (`dark` / `starry` / `concert`) and remote `±0.5s` lyric sync nudge (`sub-delay`).
 
 ## Screenshots
 
@@ -39,14 +47,19 @@ It works with song libraries in the CrazyKTV format (Access `CrazySong.mdb` or S
 ## Installation
 
 1. Install the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64 runtime for the x64 build, x86 runtime for the x86 build).
-2. Download the full package `UltimateKtv_<version>.zip` from [Releases](https://github.com/JordanChiang/UltimateKtv/releases) and extract it to a folder.
+2. Download the full package `UltimateKtv_<version>.zip` from [Releases](https://github.com/sunnydays25/UltimateKtv-YC-/releases) and extract it to a folder.
 3. Run `UltimateKtv.exe` (64-bit) or `UltimateKtv_x86.exe` (32-bit). Both can live in the same folder.
 
-Requirements:
+Requirements & Completeness Notes:
 
 - Windows 10 / 11.
 - Neither an Access library (`CrazySong.mdb`) nor a SQLite library (`CrazySong.db`) needs the Microsoft Access Database Engine to be installed.
-- Songs are added and managed with the CrazyKTV song manager (SongMgr, `CrazyKTV_SongMgr.exe`). When `CrazySong.db` exists in the program folder it is used instead of `CrazySong.mdb`; SongMgr can export it from the Access library.
+- **SongMgr** (`CrazyKTV_SongMgr.exe`) is not stored in this source repository; it is bundled in GitHub Release archives from [JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr) and kept up to date by the updater. When `CrazySong.db` exists in the program folder it is used instead of `CrazySong.mdb`. (Note: renaming/deleting YouTube songs inside SongMgr does not clean up AI derivative files such as `.ass`, `.pitch`, `.ai.json`, or `.inst.m4a`; manage YouTube items inside UltimateKtv.)
+- **AI model weights are not bundled** in this repository or in Release zips:
+  - `ggml-small-q5_1.bin` (Whisper): downloaded on demand to `AiSidecar/Models/` on first local transcription (or placed there manually). CPU speed depends on hardware and available RAM.
+  - `htdemucs.onnx` (HT-Demucs): optional; when absent or when free RAM is below the safety threshold, playback gracefully falls back to real-time stereo vocal removal and original audio analysis.
+- **`AiSidecar`** (x64) is shipped as an optional Release component (`UltimateKtv_AiSidecar_<version>.zip`) and included in the full package, excluding `DirectML.Debug.*`, `*.pdb`, and model weights.
+- **Known limitations**: `starry` and `concert` stage themes currently use lightweight `lavfi drawbox` bands; phrase-loop slow-practice mode is not yet implemented; automated AI unit tests in CI run on x64.
 
 To change the interface language, open the settings window and pick one under **UI Language**.
 
@@ -65,6 +78,9 @@ dotnet build UltimateKtv.sln -p:Platform=x64
 
 # Unit tests (skip the YouTube download-format tests that need the network)
 dotnet test Tests/UltimateKtv.Tests/UltimateKtv.Tests.csproj -p:Platform=x64 --filter "Category!=Network"
+
+# AI unit tests
+dotnet test Tests/UltimateKtv.AiTests/UltimateKtv.AiTests.csproj -c Release
 ```
 
 x64 produces `UltimateKtv.exe` and uses `Codec\`; x86 produces `UltimateKtv_x86.exe` and uses `Codec_x86\`. `libmpv-2.dll` is too large for GitHub and is downloaded during the build by `Tools/Get-Libmpv.ps1`.
@@ -73,10 +89,10 @@ Main dependencies: MaterialDesignThemes, Kestrel (built-in web server), JetDatab
 
 ## Contributing
 
-Bug reports, feature requests and pull requests are welcome on [GitHub Issues](https://github.com/JordanChiang/UltimateKtv/issues). Source comments and UI strings are in Traditional Chinese; domain terms follow [GLOSSARY.md](GLOSSARY.md). New UI strings go into `Languages/zh-TW.json` at minimum.
+Bug reports, feature requests and pull requests are welcome on [GitHub Issues](https://github.com/sunnydays25/UltimateKtv-YC-/issues). Source comments and UI strings are in Traditional Chinese; domain terms follow [GLOSSARY.md](GLOSSARY.md). New UI strings go into `Languages/zh-TW.json` at minimum.
 
 ## License
 
-UltimateKtv's own source code is released under the [MIT License](LICENSE).
+UltimateKtv's own source code is released under the [MIT License](LICENSE) (`Copyright (c) 2026 JordanChiang`).
 
-The bundled third-party components (`Codec/`, `Codec_x86/`, `Tools/` and NuGet packages) are distributed under their own licenses; for example, LAV Filters is licensed under GPL-2.0 (see `Codec/COPYING`).
+This fork builds upon [JordanChiang/UltimateKtv](https://github.com/JordanChiang/UltimateKtv) and bundles [JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr) in GitHub Releases. Third-party components (`Codec/`, `Codec_x86/`, `Tools/`, and NuGet packages) are distributed under their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details (for example, LAV Filters is licensed under GPL-2.0; see `Codec/COPYING`).

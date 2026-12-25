@@ -15,7 +15,7 @@ namespace UltimateKtv.Services
 {
     public static class UpdateManager
     {
-        private const string DefaultUpdateUrl = "https://api.github.com/repos/JordanChiang/UltimateKtv/releases/latest";
+        private const string DefaultUpdateUrl = "https://api.github.com/repos/sunnydays25/UltimateKtv-YC-/releases/latest";
         private const string ManifestAssetName = "update.json";
         // 加歌程式 SongMgr 的獨立 repo：UltimateKtv 沒 bundle SongMgr 時，從這裡補下載 (見 BuildSongMgrPlanAsync)。
         private const string SongMgrReleaseUrl = "https://api.github.com/repos/JordanChiang/SongMgr/releases/latest";

@@ -76,7 +76,7 @@ namespace UltimateKtv.Updater
         static async Task RunIndependentUpdateCheck()
         {
             string currentDir = AppDomain.CurrentDomain.BaseDirectory;
-            string repoPath = "JordanChiang/UltimateKtv"; // Use default repo when launched standalone
+            string repoPath = "sunnydays25/UltimateKtv-YC-"; // Use default repo when launched standalone
 
             // 1. Detect Main EXE
             // x86/x64 放在同一個資料夾：依作業系統位元選 (本程式固定是 x86 行程，不能看 Is64BitProcess)；
