@@ -1063,7 +1063,7 @@
 
                 <div class="search-box">
                     <input type="text" id="songSearch" placeholder="輸入歌名或歌手名稱..." data-i18n-placeholder="Web.Ph.Song"
-                        onkeypress="if(event.key==='Enter')searchSongs()">
+                        onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();searchSongs();}">
                     <button onclick="searchSongs()" data-i18n="Web.SearchBtn">🔍 搜尋</button>
                 </div>
             </div>
@@ -1095,7 +1095,7 @@
 
                 <div class="search-box">
                     <input type="text" id="singerSearch" placeholder="輸入歌手名稱..." data-i18n-placeholder="Web.Ph.Singer"
-                        onkeypress="if(event.key==='Enter')searchSinger()">
+                        onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();searchSinger();}">
                     <button onclick="searchSinger()" data-i18n="Web.SearchBtn">🔍 搜尋</button>
                 </div>
 
@@ -1173,7 +1173,7 @@
 
             <div class="search-box">
                 <input type="text" id="youtubeSearchInput" placeholder="輸入YouTube搜尋關鍵字..." data-i18n-placeholder="Web.Ph.Youtube"
-                    onkeypress="if(event.key==='Enter')searchYoutube()" style="flex: 0 1 50%; width: 50%;">
+                    onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();searchYoutube();}" style="flex: 0 1 50%; width: 50%;">
                 <button onclick="searchYoutube()" style="white-space: nowrap; flex-shrink: 0;" data-i18n="Web.SearchBtn">🔍 搜尋</button>
                 <button onclick="loadYoutubeHistory()" style="background: #4CAF50; white-space: nowrap; flex-shrink: 0;" data-i18n="Web.YoutubeHistory">點播記錄</button>
             </div>
@@ -1191,7 +1191,7 @@
 
             <div class="number-input-section">
                 <input type="text" id="songNumber" placeholder="輸入5或6位歌曲編號" data-i18n-placeholder="Web.Ph.Number" maxlength="6" oninput="searchSongByNumber()"
-                    onkeypress="if(event.key==='Enter') searchSongByNumber()">
+                    onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();searchSongByNumber();}">
                 <button class="order-btn" onclick="searchSongByNumber()" data-i18n="Web.SearchBtn">🔍 搜尋</button>
             </div>
 
