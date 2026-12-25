@@ -198,8 +198,8 @@ C. 系統廣播 (音量 / 音調 / 聲道 / 狀態) 提示
 # 需建置整個方案 (Updater、StyleSimulator、Tests 會連結主程式的部分原始檔)；平台只有 x86 / x64
 dotnet build UltimateKtv.sln -p:Platform=x64
 
-# 單元測試 (略過需連網的 YouTube 下載格式測試)
-dotnet test Tests/UltimateKtv.Tests/UltimateKtv.Tests.csproj -p:Platform=x64 --filter "Category!=Network"
+# 單元測試 (略過需連網的 YouTube 測試與需本機音效裝置的硬體測試)
+dotnet test Tests/UltimateKtv.Tests/UltimateKtv.Tests.csproj -p:Platform=x64 --filter "Category!=Network&Category!=Hardware"
 ```
 x64 輸出 `UltimateKtv.exe`，x86 輸出 `UltimateKtv_x86.exe`；相依 DLL 會在建置後搬到輸出目錄的 `libs\`。
 

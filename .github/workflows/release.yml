@@ -50,7 +50,7 @@ jobs:
       - name: 執行單元測試 (主程式 + AI)
         shell: pwsh
         run: |
-          dotnet test Tests/UltimateKtv.Tests/UltimateKtv.Tests.csproj -p:Platform=x64 --filter "Category!=Network" --nologo -v minimal
+          dotnet test Tests/UltimateKtv.Tests/UltimateKtv.Tests.csproj -p:Platform=x64 --filter "Category!=Network&Category!=Hardware" --nologo -v minimal
           if ($LASTEXITCODE -ne 0) { throw "主程式單元測試失敗 (exit $LASTEXITCODE)" }
           dotnet test Tests/UltimateKtv.AiTests/UltimateKtv.AiTests.csproj -c Release --nologo -v minimal
           if ($LASTEXITCODE -ne 0) { throw "AI 單元測試失敗 (exit $LASTEXITCODE)" }

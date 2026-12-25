@@ -5,6 +5,10 @@ using Xunit.Abstractions;
 
 namespace UltimateKtv.Tests
 {
+    /// <summary>
+    /// 需要本機 libmpv-2.dll 與實體中文音訊輸出裝置 (喇叭)；CI 無頭環境略過：--filter "Category!=Hardware"。
+    /// </summary>
+    [Trait("Category", "Hardware")]
     public class MpvAudioDeviceTests
     {
         private readonly ITestOutputHelper _output;

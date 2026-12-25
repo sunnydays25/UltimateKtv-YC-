@@ -76,8 +76,8 @@ To change the interface language, open the settings window and pick one under **
 # Build the whole solution: Updater, StyleSimulator and Tests compile some of the main project's source files
 dotnet build UltimateKtv.sln -p:Platform=x64
 
-# Unit tests (skip the YouTube download-format tests that need the network)
-dotnet test Tests/UltimateKtv.Tests/UltimateKtv.Tests.csproj -p:Platform=x64 --filter "Category!=Network"
+# Unit tests (skip network YouTube tests and hardware/audio-device tests)
+dotnet test Tests/UltimateKtv.Tests/UltimateKtv.Tests.csproj -p:Platform=x64 --filter "Category!=Network&Category!=Hardware"
 
 # AI unit tests
 dotnet test Tests/UltimateKtv.AiTests/UltimateKtv.AiTests.csproj -c Release
