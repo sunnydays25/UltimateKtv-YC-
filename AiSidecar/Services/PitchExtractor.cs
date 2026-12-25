@@ -344,7 +344,7 @@ public sealed class PitchExtractor
         var psi = new ProcessStartInfo
         {
             FileName = _ffmpegPath,
-            Arguments = $"-y -i \"{inputPath}\" -vn -ac 1 -ar {TargetSampleRate} -f wav -acodec pcm_s16le \"{outputWavPath}\"",
+            Arguments = $"-nostdin -loglevel error -y -i \"{inputPath}\" -vn -ac 1 -ar {TargetSampleRate} -f wav -acodec pcm_s16le \"{outputWavPath}\"",
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardError = true,
@@ -353,7 +353,9 @@ public sealed class PitchExtractor
 
         using var proc = Process.Start(psi);
         if (proc == null) return false;
-        await proc.WaitForExitAsync(ct);
+        var drainOut = proc.StandardOutput.ReadToEndAsync(ct);
+        var drainErr = proc.StandardError.ReadToEndAsync(ct);
+        await Task.WhenAll(drainOut, drainErr, proc.WaitForExitAsync(ct));
         return proc.ExitCode == 0;
     }
 
