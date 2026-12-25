@@ -1,0 +1,41 @@
+name: AI KTV Build (x64)
+
+on:
+  push:
+    branches:
+      - feat/ai-ktv
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Download libmpv (x64)
+        shell: pwsh
+        run: |
+          ./Tools/Get-Libmpv.ps1 -Arch x64 -CodecDir Codec
+          if (-not (Test-Path Codec/libmpv-2.dll)) { throw 'x64 libmpv download failed' }
+
+      - name: Publish UltimateKtv (x64)
+        shell: pwsh
+        run: dotnet publish UltimateKtv.csproj -p:PublishProfile=FolderProfile --nologo -v minimal
+
+      - name: Publish UltimateKtv.AiSidecar (x64)
+        shell: pwsh
+        run: dotnet publish AiSidecar/UltimateKtv.AiSidecar.csproj -c Release -r win-x64 --self-contained false -o publish/AiSidecar --nologo -v minimal
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: UltimateKtv-AI-x64
+          path: publish/
+          retention-days: 14
