@@ -122,7 +122,7 @@ jobs:
           $tag = 'deps-ai-models'
           $fileName = 'ggml-small-q5_1.bin'
           $expectedSize = 190085487L
-          $expectedSha256 = '52914f6730a59593fd6108d21dcac060a35ce569d9d70eec431e5623f387c82f'
+          $expectedSha256 = 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb'
           $upstreamUrl = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin'
 
           $assetsRaw = gh release view $tag --repo $repo --json assets 2>$null
@@ -242,7 +242,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $expectedSize = 190085487L
-          $expectedSha256 = '52914f6730a59593fd6108d21dcac060a35ce569d9d70eec431e5623f387c82f'
+          $expectedSha256 = 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb'
           $modelsDir = 'publish/AiSidecar/Models'
           New-Item -ItemType Directory -Force -Path $modelsDir | Out-Null
           $dest = Join-Path $modelsDir 'ggml-small-q5_1.bin'

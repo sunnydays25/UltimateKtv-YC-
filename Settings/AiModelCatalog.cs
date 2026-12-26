@@ -36,7 +36,7 @@ namespace UltimateKtv
             Description: "用於 AI 自動產生逐字歌詞時間軸與歌曲語音辨識，建議系統記憶體 4 GB 以上。預設自本專案 Releases (deps-ai-models) 下載，亦可手動填入 Hugging Face 鏡像網址 (ggerganov/whisper.cpp)。",
             DefaultUrl: "https://github.com/sunnydays25/UltimateKtv-YC-/releases/download/deps-ai-models/ggml-small-q5_1.bin",
             ExpectedBytes: 190_085_487L,
-            ExpectedSha256: "52914f6730a59593fd6108d21dcac060a35ce569d9d70eec431e5623f387c82f",
+            ExpectedSha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
             MinRecommendedRamGb: 4,
             IsOptional: false);
 
