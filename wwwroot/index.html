@@ -1112,6 +1112,15 @@
             </div>
         </div>
 
+        <div id="speedBar" class="player-extra-bar">
+            <div class="player-extra-group">
+                <span class="player-extra-label">🎯 練唱速度：</span>
+                <button type="button" class="pill-btn" id="speedBtn075" onclick="setPlaybackRate(0.75)">0.75x</button>
+                <button type="button" class="pill-btn active" id="speedBtn100" onclick="setPlaybackRate(1.0)">1.0x</button>
+                <button type="button" class="pill-btn" id="speedBtn125" onclick="setPlaybackRate(1.25)">1.25x</button>
+            </div>
+        </div>
+
         <div id="mainMenu" class="main-menu">
             <div class="menu-card" onclick="showSection('searchSong')">
                 <div class="icon">🔍</div>
@@ -1746,9 +1755,15 @@
             isPollingDuetState = true;
             try {
                 const response = await fetch('?queryType=getduetstate');
-                if (!response.ok) return;
-                const data = await response.json();
-                renderDuetRoleBar(data);
+                if (response.ok) {
+                    const data = await response.json();
+                    renderDuetRoleBar(data);
+                }
+                const practiceRes = await fetch('?queryType=getpracticestate');
+                if (practiceRes.ok) {
+                    const practiceData = await practiceRes.json();
+                    renderPlaybackSpeed(practiceData?.speed);
+                }
             } catch (error) {
                 // Silent ignore during background polling
             } finally {
@@ -1808,6 +1823,41 @@
             } catch (error) {
                 console.error('Adjust subtitle delay failed:', error);
                 showToast('歌詞微調失敗', 'error');
+            }
+        }
+
+        function renderPlaybackSpeed(speed) {
+            const val = Number(speed) || 1.0;
+            const map = [
+                { id: 'speedBtn075', rate: 0.75 },
+                { id: 'speedBtn100', rate: 1.0 },
+                { id: 'speedBtn125', rate: 1.25 }
+            ];
+            for (const item of map) {
+                const btn = document.getElementById(item.id);
+                if (btn) {
+                    btn.classList.toggle('active', Math.abs(val - item.rate) < 0.02);
+                }
+            }
+        }
+
+        async function setPlaybackRate(rate) {
+            try {
+                const response = await fetch(`/api/setplaybackrate?rate=${encodeURIComponent(rate)}`);
+                const data = await response.json();
+                if (data && data.ok) {
+                    renderPlaybackSpeed(data.speed);
+                    if (data.supportsSpeed === false && Math.abs(rate - 1.0) > 0.01) {
+                        showToast('目前為 DirectShow 引擎，變速僅支援 libmpv', 'error');
+                    } else {
+                        showToast(`🎯 播放速度已切換為 ${Number(data.speed).toFixed(2)}x`, 'success');
+                    }
+                } else {
+                    showToast(data?.error || '速度切換失敗', 'error');
+                }
+            } catch (error) {
+                console.error('Set playback rate failed:', error);
+                showToast('速度切換失敗', 'error');
             }
         }
 

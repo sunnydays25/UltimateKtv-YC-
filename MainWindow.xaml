@@ -1531,6 +1531,7 @@
                                                     <ColumnDefinition Width="Auto"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                     <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
                                                 
                                                 <Button Grid.Column="0" Name="MuteButton" Click="MuteButton_Click"
@@ -1581,6 +1582,18 @@
                                                         <Rectangle Width="22" Height="3" Fill="{Binding RelativeSource={RelativeSource AncestorType=Button}, Path=Foreground}" Margin="0,2"/>
                                                     </StackPanel>
                                                 </Button>
+
+                                                <!-- Practice Mode Button (03 練唱) -->
+                                                <Button Grid.Column="5" Name="PracticeModeBtn"
+                                                        Content="練唱"
+                                                        Click="PracticeModeBtn_Click"
+                                                        Style="{StaticResource CyberButton}"
+                                                        ToolTip="開啟 03 練唱模式（單句循環 / 變速 / 錄音回放 / 筆記）"
+                                                        Margin="6,0,0,0"
+                                                        Padding="0"
+                                                        Width="58" Height="40"
+                                                        FontSize="15"
+                                                        FontWeight="Bold"/>
                                             </Grid>
                                         </Grid>
                                     </Grid>

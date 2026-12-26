@@ -27,28 +27,14 @@ namespace UltimateKtv
         // 播放不中斷、只改速度：若改用暫停/恢復，恢復後頭 ~0.75 秒重畫節奏不穩，跑馬燈剛出現會跳格 (實測)。
         // 它的事件不轉給程式。
         private const string IdleSource = "av://lavfi:color=c=black:s=64x36:r=60";
-        private const string StageThemeDarkVf =
+        private const string StageThemeFallbackVf =
             "lavfi=[drawbox=x=0:y=0:w=iw:h=ih:color=#07080D@1.0:t=fill]";
-        private const string StageThemeStarryVf =
-            "lavfi=[drawbox=x=0:y=0:w=iw:h=ih:color=#080914@1.0:t=fill," +
-            "drawbox=x=0:y=0:w=iw:h=ih*55/100:color=#0A162B@0.65:t=fill," +
-            "drawbox=x=0:y=0:w=iw*58/100:h=ih*38/100:color=#0D2038@0.50:t=fill," +
-            "drawbox=x=iw*12/100:y=0:w=iw*76/100:h=ih*24/100:color=#1A173B@0.48:t=fill," +
-            "drawbox=x=0:y=ih*52/100:w=iw:h=ih*48/100:color=#11132B@0.70:t=fill," +
-            "drawbox=x=0:y=ih*68/100:w=iw:h=ih*32/100:color=#1A173B@0.55:t=fill," +
-            "drawbox=x=0:y=ih*84/100:w=iw:h=ih*16/100:color=#0D2038@0.65:t=fill]";
-        private const string StageThemeConcertVf =
-            "lavfi=[drawbox=x=0:y=0:w=iw:h=ih:color=#090711@1.0:t=fill," +
-            "drawbox=x=0:y=0:w=iw*52/100:h=ih*40/100:color=#26142E@0.62:t=fill," +
-            "drawbox=x=iw*48/100:y=0:w=iw*52/100:h=ih*40/100:color=#14233B@0.58:t=fill," +
-            "drawbox=x=iw*15/100:y=0:w=iw*70/100:h=ih*22/100:color=#331B26@0.45:t=fill," +
-            "drawbox=x=0:y=ih*56/100:w=iw:h=ih*44/100:color=#1C2E4A@0.52:t=fill," +
-            "drawbox=x=0:y=ih*70/100:w=iw*62/100:h=ih*30/100:color=#331B26@0.58:t=fill," +
-            "drawbox=x=iw*38/100:y=ih*76/100:w=iw*62/100:h=ih*24/100:color=#26142E@0.55:t=fill," +
-            "drawbox=x=0:y=ih*88/100:w=iw:h=ih*12/100:color=#14233B@0.65:t=fill]";
+        private const double MinPlaybackRate = 0.5;
+        private const double MaxPlaybackRate = 2.0;
         private const double SubtitleDelayLimitSeconds = 15.0;
         private bool _pureBackgroundMode;
         private string _stageTheme = "starry";
+        private double _playbackRate = 1.0;
         private long _idleEntryId = -1;
         private const int EVENT_CLIENT_MESSAGE = 16;
         private const string DoubleClickMessage = "ktv-dblclick";
@@ -150,6 +136,7 @@ namespace UltimateKtv
             SetOption("load-scripts", "no");
             SetOption("config", "no");               // 不讀使用者的 mpv.conf，行為可預期
             SetOption("volume-max", "1000");
+            SetOption("audio-pitch-correction", "yes"); // 練唱變速 (0.5x~2.0x) 時保留原音高不變調
             SetOption("audio-client-name", "UltimateKtv");
             SetOption("background-color", "#000000");
             // 精確 seek 時 demuxer 先退 1 秒再解到目標：lavf 對 MPEG-PS 的 seek 會落在目標之後 (實測晚 0.5 秒，等於跳過半秒歌)
@@ -592,12 +579,46 @@ namespace UltimateKtv
                 _ => "starry"
             };
 
-        private string GetActiveStageVf() => _stageTheme switch
+        private string GetActiveStageVf()
         {
-            "dark" => StageThemeDarkVf,
-            "concert" => StageThemeConcertVf,
-            _ => StageThemeStarryVf
-        };
+            string normalized = NormalizeStageTheme(_stageTheme);
+            string imagePath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Images", "StageThemes", $"{normalized}.png");
+            if (!System.IO.File.Exists(imagePath))
+            {
+                AppLogger.Log($"[mpv] stage backdrop image not found: {imagePath}; falling back to solid dark backdrop.");
+                return StageThemeFallbackVf;
+            }
+            string escaped = EscapeLavfiMoviePath(imagePath);
+            // 單張 PNG 由 movie 讀入一次，依輸入視訊解析度等比縮放並透過 eof_action=repeat 覆蓋整段影片；
+            // 保留原始解析度、時間戳、字幕 (sub-files)、OSD/TvOverlay 與音訊，不凍結影格也不阻斷結束事件。
+            return $"lavfi=[split[base][ref];movie='{escaped}'[bg];[bg][ref]scale=w=rw:h=rh[bg_s];[base][bg_s]overlay=0:0:eof_action=repeat]";
+        }
+
+        private static string EscapeLavfiMoviePath(string path) =>
+            path.Replace('\\', '/')
+                .Replace(":", @"\:")
+                .Replace("'", @"'\''");
+
+        public double GetPlaybackRate()
+        {
+            if (_ctx == IntPtr.Zero || _closing || !_fileLoaded) return 1.0;
+            string? raw = GetString("speed");
+            if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value))
+                return Math.Round(Math.Clamp(value, MinPlaybackRate, MaxPlaybackRate), 2);
+            return _playbackRate;
+        }
+
+        public void SetPlaybackRate(double rate)
+        {
+            if (!double.IsFinite(rate)) return;
+            double clamped = Math.Round(Math.Clamp(rate, MinPlaybackRate, MaxPlaybackRate), 2);
+            _playbackRate = clamped;
+            if (_ctx != IntPtr.Zero && !_closing && _fileLoaded)
+            {
+                SetProperty("audio-pitch-correction", "yes");
+                SetProperty("speed", clamped.ToString("0.##", CultureInfo.InvariantCulture));
+            }
+        }
 
         public double GetSubtitleDelay()
         {
@@ -627,6 +648,7 @@ namespace UltimateKtv
             CancelMergedSeek();
             _songRequested = false;
             _fileLoaded = false;
+            _playbackRate = 1.0;
             _positionTimer.Stop();
             SetProperty("vf", "");
             Command("stop");
@@ -687,6 +709,7 @@ namespace UltimateKtv
             _lastDelayedFrames = -1;
             _smoothBadWindows = 0;
             SetProperty("video-sync", "display-resample"); // 黑畫面期間改成 display-desync，載入歌曲時還原
+            _playbackRate = 1.0;
             SetProperty("speed", "1"); // 黑畫面閒置時會調成極慢速
             // aid 在 mpv 是跨檔案保留的選項；每首歌重新自動選預設音軌 (同 DirectShow 重建 graph)
             SetProperty("aid", "auto");

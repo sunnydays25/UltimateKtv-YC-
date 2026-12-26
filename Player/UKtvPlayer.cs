@@ -90,6 +90,12 @@ namespace UltimateKtv
         /// <summary>微調字幕時間偏移量（秒），回傳調整後的偏移量。</summary>
         double AdjustSubtitleDelay(double deltaSeconds) => 0.0;
 
+        /// <summary>取得目前播放速度倍率（1.0 = 原速）。</summary>
+        double GetPlaybackRate() => 1.0;
+
+        /// <summary>設定播放速度倍率（限制於 0.5 至 2.0；不支援變速的引擎忽略）。</summary>
+        void SetPlaybackRate(double rate) { }
+
         void Play();
         void Pause();
         void Stop();

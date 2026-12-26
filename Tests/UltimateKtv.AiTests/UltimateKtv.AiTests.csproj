@@ -16,6 +16,7 @@
     <Compile Include="..\..\AiSidecar\Services\AssGenerator.cs" Link="Linked\AiSidecar\Services\AssGenerator.cs" />
     <Compile Include="..\..\Playback\YinPitchDetector.cs" Link="Linked\Playback\YinPitchDetector.cs" />
     <Compile Include="..\..\Playback\PitchScorer.cs" Link="Linked\Playback\PitchScorer.cs" />
+    <Compile Include="..\..\Playback\PracticeController.cs" Link="Linked\Playback\PracticeController.cs" />
   </ItemGroup>
 
   <ItemGroup>

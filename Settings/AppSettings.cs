@@ -126,6 +126,9 @@ namespace UltimateKtv
         [Description("Youtube 舞台背景主題: 純淨背景模式下使用的舞台背景視覺主題。dark=深邃純黑, starry=星海夜空 (預設), concert=演唱會微光。")]
         public string YoutubeStageTheme { get; set; } = "starry";
 
+        [Description("HT-Demucs 模型下載網址: 選用 AI 人聲分離模型 (htdemucs.onnx) 的 HTTPS 下載網址。留空時將改讀取環境變數 KTV_HTDEMUCS_URL，或由使用者於模型精靈手動放入。")]
+        public string HtDemucsModelUrl { get; set; } = "";
+
         [Description("Youtube 搜尋數量: 設定 YouTube 搜尋時回傳的影片數量。有效範圍: 10 - 100。 預設值為 50。")]
         public int YoutubeSearchCount { get; set; } = 50;
 

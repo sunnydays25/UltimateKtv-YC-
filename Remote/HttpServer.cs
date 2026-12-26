@@ -262,6 +262,15 @@ public class HttpServer : IDisposable
 		var queryParams = context.Request.Query.ToDictionary(x => x.Key, x => x.Value.ToString());
 		string queryType = queryParams.ContainsKey("queryType") ? queryParams["queryType"] : "";
 
+		if (string.IsNullOrEmpty(queryType) && url.StartsWith("/api/", StringComparison.OrdinalIgnoreCase))
+		{
+			string apiName = url.Substring(5).Trim('/').ToLowerInvariant();
+			if (apiName is "getpracticestate" or "setplaybackrate" or "previewpracticemode" or "previewmodelwizard")
+			{
+				queryType = apiName;
+			}
+		}
+
 		// 網頁文字與回應訊息依裝置語言 (瀏覽器的 Accept-Language)；只在這個請求的非同步流程內有效
 		Loc.WebCulture = Loc.ResolveWebCulture(context.Request.Headers["Accept-Language"].ToString());
 
@@ -273,7 +282,7 @@ public class HttpServer : IDisposable
 		}
 
 		// Loopback-only QA preview trigger endpoints
-		if (queryType == "previewpitchfx" || queryType == "previewscoresummary")
+		if (queryType == "previewpitchfx" || queryType == "previewscoresummary" || queryType == "previewpracticemode" || queryType == "previewmodelwizard")
 		{
 			var remoteIp = context.Connection.RemoteIpAddress;
 			var normalizedIp = remoteIp != null && remoteIp.IsIPv4MappedToIPv6 ? remoteIp.MapToIPv4() : remoteIp;
@@ -298,9 +307,22 @@ public class HttpServer : IDisposable
 			{
 				mw.Dispatcher.Invoke(() => mw.TriggerPreviewPitchFx());
 			}
-			else
+			else if (queryType == "previewscoresummary")
 			{
 				mw.Dispatcher.Invoke(() => mw.TriggerPreviewScoreSummary());
+			}
+			else if (queryType == "previewpracticemode")
+			{
+				mw.Dispatcher.Invoke(() => mw.TriggerPreviewPracticeMode());
+			}
+			else
+			{
+				mw.Dispatcher.Invoke(() =>
+				{
+					var wizard = new AiModelWizardWindow { Owner = mw };
+					wizard.Show();
+					wizard.Activate();
+				});
 			}
 
 			context.Response.StatusCode = 200;
@@ -310,8 +332,8 @@ public class HttpServer : IDisposable
 			return;
 		}
 
-		// If no query parameters, show welcome page
-		if (queryParams.Count == 0)
+		// If no query parameters and not mapped from /api/, show welcome page
+		if (queryParams.Count == 0 && string.IsNullOrEmpty(queryType))
 		{
 			await ShowWelcomePage(context);
 			return;
@@ -429,6 +451,8 @@ public class HttpServer : IDisposable
 			["getduetstate"] = Poll(_ => HandleGetDuetState()),
 			["setduetrole"] = Query(r => HandleSetDuetRole(r.Value)),
 			["adjustsubdelay"] = Query(r => HandleAdjustSubDelay(r.Value)),
+			["getpracticestate"] = Poll(_ => HandleGetPracticeState()),
+			["setplaybackrate"] = Query(r => HandleSetPlaybackRate(!string.IsNullOrEmpty(r.Get("rate")) ? r.Get("rate") : r.Value)),
 			["uistrings"] = Poll(_ => JsonConvert.SerializeObject(new { culture = Loc.WebCulture ?? Loc.CurrentCulture, strings = Loc.GetWebStrings() })),
 		};
 
@@ -687,6 +711,57 @@ public class HttpServer : IDisposable
 
 		double newDelay = mw.Dispatcher.Invoke(() => mw.AdjustSubtitleDelay(delta));
 		return JsonConvert.SerializeObject(new { ok = true, delaySeconds = Math.Round(newDelay, 2) });
+	}
+
+	private string HandleGetPracticeState()
+	{
+		var mw = _mainWindow;
+		if (mw == null)
+		{
+			return JsonConvert.SerializeObject(new
+			{
+				isOpen = false,
+				songTitle = "",
+				mediaPath = (string?)null,
+				engine = "Unknown",
+				supportsSpeed = false,
+				speed = 1.0,
+				loopPhraseIndex = (int?)null,
+				phraseCount = 0,
+				currentPhraseText = ""
+			});
+		}
+
+		return mw.Dispatcher.Invoke(() => JsonConvert.SerializeObject(mw.GetPracticeState()));
+	}
+
+	private string HandleSetPlaybackRate(string rawRate)
+	{
+		var mw = _mainWindow;
+		if (mw == null)
+		{
+			return JsonConvert.SerializeObject(new { ok = false, speed = 1.0, supportsSpeed = false, error = "main window unavailable" });
+		}
+
+		if (!double.TryParse((rawRate ?? string.Empty).Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double parsed) ||
+			double.IsNaN(parsed) || double.IsInfinity(parsed))
+		{
+			return JsonConvert.SerializeObject(new { ok = false, error = "invalid rate" });
+		}
+
+		return mw.Dispatcher.Invoke(() =>
+		{
+			double applied = mw.SetPlaybackRateFromRemote(parsed);
+			var state = JObject.FromObject(mw.GetPracticeState());
+			bool supportsSpeed = state["supportsSpeed"]?.Value<bool>() ?? false;
+			return JsonConvert.SerializeObject(new
+			{
+				ok = true,
+				speed = applied,
+				supportsSpeed,
+				engine = state["engine"]?.ToString() ?? "Unknown"
+			});
+		});
 	}
 
 	private string GetDebugInfo()

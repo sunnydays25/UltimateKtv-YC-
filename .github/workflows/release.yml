@@ -1,6 +1,6 @@
 name: Release
 
-# 推送版本號 tag (例如 2.1.0) 時，自動執行單元測試並發佈完整套件至 GitHub Release。
+# 推送版本號 tag (例如 2.2.0) 時，自動執行單元測試並發佈完整套件至 GitHub Release。
 #   Phase 1：執行主程式與 AI 單元測試，發佈主程式 (x64/x86) + Updater + StyleSimulator + AiSidecar (x64)。
 #   Phase 2：抓 SongMgr (JordanChiang/SongMgr) 最新 release 的 App 包併入 (Codec_x86/Tools 共用本體的)。
 #   Phase 3：打包各元件 zip (含 AiSidecar 與 SongMgr)、完整安裝包與 update.json，並上傳至 GitHub Release。
@@ -12,14 +12,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '要發佈的版本號 tag (例如 2.1.0)'
+        description: '要發佈的版本號 tag (例如 2.2.0)'
         required: true
       dry_run:
         description: '試跑：測試/build/打包 (+ VirusTotal)，不建立或更動 Release；附檔上傳為 workflow artifact'
         type: boolean
         default: false
       no_reuse:
-        description: '不沿用上一版元件，強制重新打包所有元件 zip (2.1.0 會自動啟用)'
+        description: '不沿用上一版元件，強制重新打包所有元件 zip'
         type: boolean
         default: false
 
@@ -131,7 +131,10 @@ jobs:
             'publish/Tools/ffplay.exe',
             'publish/Tools/ffprobe.exe',
             'publish/CrazyKTV_SongMgr.exe',
-            'publish/SongMgr/CrazySongMgr.mdb'
+            'publish/SongMgr/CrazySongMgr.mdb',
+            'publish/Images/StageThemes/dark.png',
+            'publish/Images/StageThemes/starry.png',
+            'publish/Images/StageThemes/concert.png'
           )
           $missing = $need | Where-Object { -not (Test-Path $_) }
           if ($missing) { throw "發佈產出缺檔:`n$($missing -join "`n")" }
@@ -141,7 +144,7 @@ jobs:
         shell: pwsh
         run: |
           $tag = '${{ steps.ver.outputs.tag }}'
-          $noReuse = ('${{ github.event.inputs.no_reuse }}' -eq 'true') -or ($tag -eq '2.1.0')
+          $noReuse = ('${{ github.event.inputs.no_reuse }}' -eq 'true')
           if ($noReuse) {
             Write-Host "啟用 -NoReuse：將重新打包所有元件 zip。"
             ./scripts/pack-release.ps1 -PublishDir publish -Tag $tag -NoReuse

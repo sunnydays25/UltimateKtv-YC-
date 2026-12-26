@@ -1180,6 +1180,20 @@ namespace UltimateKtv
             }
         }
 
+        private void OpenAiModelWizardButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var wizard = new AiModelWizardWindow { Owner = this };
+                wizard.ShowDialog();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.LogError("Failed to open AiModelWizardWindow", ex);
+                MessageBox.Show($"無法開啟 AI 模型下載精靈：{ex.Message}", Loc.T("Common.Hint"), MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
         /// <summary>相對路徑以程式目錄為準 (與 MainWindow.YoutubeCacheDir 相同)。</summary>
         private static string ResolveAppPath(string path) =>
             System.IO.Path.IsPathRooted(path) ? path : System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, path);

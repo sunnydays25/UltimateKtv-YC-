@@ -18,7 +18,7 @@
     <!-- Exclude all satellite resource language DLLs (e.g., de, fr, es folders) from publish output -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <ApplicationIcon>icon.ico</ApplicationIcon>
-    <Version>2.1.0</Version>
+    <Version>2.2.0</Version>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x86'">
@@ -73,6 +73,7 @@
     <Resource Include="Images\Language\*.png" />
     <Resource Include="Images\SingerPhoto\singertype_default.png" />
     <Resource Include="Images\WordCount\wordcount_default.png" />
+    <Content Include="Images\StageThemes\*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
   <ItemGroup>

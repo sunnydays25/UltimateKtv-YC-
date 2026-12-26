@@ -61,3 +61,7 @@ Model weights are **not** distributed in this Git repository or in GitHub Releas
 - **Whisper GGML model (`ggml-small-q5_1.bin`)**: Derived from OpenAI Whisper (MIT License), quantized for `whisper.cpp` (MIT). Downloaded on demand to `AiSidecar/Models/` when local transcription is needed, or supplied manually by the user.
 - **HT-Demucs ONNX model (`htdemucs.onnx`)**: Optional vocal-separation model (Meta Demucs, MIT License). Not bundled; users may supply their own converted ONNX file in `AiSidecar/Models/` or set `KTV_HTDEMUCS_URL`.
 - **LRCLIB API**: External community lyrics lookup service (https://lrclib.net/) queried only at runtime for optional lyrics matching.
+
+## Original Project Assets
+
+- **Stage Theme Backdrops (`Images/StageThemes/dark.png`, `starry.png`, `concert.png`)**: Original project-generated 1920x1080 gradient artwork created for UltimateKtv-YC- pure stage background mode, distributed under the repository's [MIT License](LICENSE).

@@ -1,0 +1,388 @@
+<Window x:Class="UltimateKtv.PracticeModeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="03 練唱模式"
+        Width="560"
+        Height="660"
+        MinWidth="480"
+        MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResizeWithGrip"
+        Background="#14161D"
+        Foreground="#F2F2F5"
+        FontFamily="Microsoft JhengHei"
+        Closing="Window_Closing">
+    <Window.Resources>
+        <SolidColorBrush x:Key="CardBg" Color="#1D202A"/>
+        <SolidColorBrush x:Key="CardBorder" Color="#2E3342"/>
+        <SolidColorBrush x:Key="GoldBrush" Color="#FFC107"/>
+        <SolidColorBrush x:Key="GoldDarkBrush" Color="#FFA000"/>
+        <SolidColorBrush x:Key="MutedText" Color="#9AA0B4"/>
+        <SolidColorBrush x:Key="DangerBrush" Color="#EF5350"/>
+
+        <Style x:Key="DarkButton" TargetType="Button">
+            <Setter Property="Background" Value="#252936"/>
+            <Setter Property="Foreground" Value="#F2F2F5"/>
+            <Setter Property="BorderBrush" Value="#3A4054"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="12,6"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#313647"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FFC107"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#3D341B"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="GoldButton" TargetType="Button" BasedOn="{StaticResource DarkButton}">
+            <Setter Property="Background" Value="#3B2E12"/>
+            <Setter Property="Foreground" Value="#FFD54F"/>
+            <Setter Property="BorderBrush" Value="#FFC107"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#4F3D15"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#614B18"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SpeedPillButton" TargetType="Button" BasedOn="{StaticResource DarkButton}">
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="MinWidth" Value="54"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="FontSize" Value="12.5"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="130"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Border Grid.Row="0"
+                Background="{StaticResource CardBg}"
+                BorderBrush="{StaticResource CardBorder}"
+                BorderThickness="1"
+                CornerRadius="12"
+                Padding="14,10"
+                Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Border Background="#FFC107" CornerRadius="5" Padding="6,1" Margin="0,0,8,0" VerticalAlignment="Center">
+                            <TextBlock Text="03" Foreground="#14161D" FontWeight="Bold" FontSize="12"/>
+                        </Border>
+                        <TextBlock Text="練唱模式" FontSize="18" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                        <Border x:Name="PreviewBadge"
+                                Background="#2D3548"
+                                BorderBrush="#64B5F6"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="6,1"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed">
+                            <TextBlock Text="預覽範例" FontSize="11" Foreground="#90CAF9" FontWeight="SemiBold"/>
+                        </Border>
+                    </StackPanel>
+                    <TextBlock x:Name="SongTitleText"
+                               Text="尚未播放歌曲"
+                               FontSize="12.5"
+                               Foreground="{StaticResource MutedText}"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="0,4,10,0"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Border Background="#262B38"
+                            BorderBrush="#3A4054"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="8,3"
+                            HorizontalAlignment="Right">
+                        <TextBlock x:Name="EngineBadgeText" Text="libmpv" FontSize="11.5" Foreground="#FFD54F" FontWeight="SemiBold"/>
+                    </Border>
+                    <TextBlock x:Name="LoopStatusText"
+                               Text="未開啟循環"
+                               FontSize="11.5"
+                               Foreground="{StaticResource MutedText}"
+                               HorizontalAlignment="Right"
+                               Margin="0,4,0,0"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Speed Bar -->
+        <Border Grid.Row="1"
+                Background="{StaticResource CardBg}"
+                BorderBrush="{StaticResource CardBorder}"
+                BorderThickness="1"
+                CornerRadius="12"
+                Padding="12,9"
+                Margin="0,0,0,10">
+            <StackPanel>
+                <DockPanel LastChildFill="True">
+                    <TextBlock Text="播放速度"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="#E2E5EE"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0"/>
+                    <TextBlock x:Name="SpeedValueText"
+                               DockPanel.Dock="Right"
+                               Text="1.00x"
+                               FontSize="13"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource GoldBrush}"
+                               VerticalAlignment="Center"
+                               Margin="8,0,0,0"/>
+                    <WrapPanel x:Name="SpeedButtonsPanel" VerticalAlignment="Center">
+                        <Button x:Name="SpeedBtn050" Content="0.5x" Tag="0.5" Style="{StaticResource SpeedPillButton}" Click="SpeedBtn_Click"/>
+                        <Button x:Name="SpeedBtn075" Content="0.75x" Tag="0.75" Style="{StaticResource SpeedPillButton}" Click="SpeedBtn_Click"/>
+                        <Button x:Name="SpeedBtn100" Content="1.0x" Tag="1.0" Style="{StaticResource SpeedPillButton}" Click="SpeedBtn_Click"/>
+                        <Button x:Name="SpeedBtn125" Content="1.25x" Tag="1.25" Style="{StaticResource SpeedPillButton}" Click="SpeedBtn_Click"/>
+                        <Button x:Name="SpeedBtn150" Content="1.5x" Tag="1.5" Style="{StaticResource SpeedPillButton}" Click="SpeedBtn_Click"/>
+                        <Button x:Name="SpeedBtn200" Content="2.0x" Tag="2.0" Style="{StaticResource SpeedPillButton}" Margin="0" Click="SpeedBtn_Click"/>
+                    </WrapPanel>
+                </DockPanel>
+                <TextBlock x:Name="DirectShowNoticeText"
+                           Text="提示：目前為 DirectShow 引擎，變速練唱僅支援 libmpv 引擎。"
+                           FontSize="11.5"
+                           Foreground="#FFB74D"
+                           Margin="0,6,0,0"
+                           Visibility="Collapsed"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Phrase List -->
+        <Border Grid.Row="2"
+                Background="{StaticResource CardBg}"
+                BorderBrush="{StaticResource CardBorder}"
+                BorderThickness="1"
+                CornerRadius="12"
+                Padding="8"
+                Margin="0,0,0,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <DockPanel Grid.Row="0" Margin="6,2,6,6">
+                    <TextBlock Text="句段列表（點擊任一句即跳轉並循環）" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource MutedText}"/>
+                    <TextBlock x:Name="PhraseCountText" Text="0 句" FontSize="12" Foreground="{StaticResource MutedText}" HorizontalAlignment="Right"/>
+                </DockPanel>
+                <ListBox x:Name="PhraseListBox"
+                         Grid.Row="1"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Foreground="#F2F2F5"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         SelectionChanged="PhraseListBox_SelectionChanged">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Padding" Value="0"/>
+                            <Setter Property="Margin" Value="0,0,0,5"/>
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="ItemBorder"
+                                                Background="#232734"
+                                                BorderBrush="#2E3342"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="10,7">
+                                            <ContentPresenter/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="ItemBorder" Property="Background" Value="#2C3142"/>
+                                                <Setter TargetName="ItemBorder" Property="BorderBrush" Value="#5C6480"/>
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="ItemBorder" Property="Background" Value="#2F2817"/>
+                                                <Setter TargetName="ItemBorder" Property="BorderBrush" Value="#FFC107"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="58"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding TimeLabel}"
+                                           FontSize="11.5"
+                                           Foreground="#FFC107"
+                                           VerticalAlignment="Center"
+                                           FontWeight="SemiBold"/>
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding Text}"
+                                           FontSize="13.5"
+                                           Foreground="{Binding TextBrush}"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center"
+                                           Margin="4,0,6,0"/>
+                                <Border Grid.Column="2"
+                                        Background="#4A3A14"
+                                        BorderBrush="#FFC107"
+                                        BorderThickness="1"
+                                        CornerRadius="4"
+                                        Padding="5,1"
+                                        VerticalAlignment="Center"
+                                        Visibility="{Binding LoopBadgeVisibility}">
+                                    <TextBlock Text="循環" FontSize="10.5" Foreground="#FFD54F" FontWeight="Bold"/>
+                                </Border>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock x:Name="EmptyPhrasesText"
+                           Grid.Row="1"
+                           Text="此歌曲尚無可用字幕檔（.ass / .lrc），&#x0a;仍可使用變速、錄音與練唱筆記。"
+                           FontSize="13"
+                           Foreground="{StaticResource MutedText}"
+                           TextAlignment="Center"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Visibility="Collapsed"/>
+            </Grid>
+        </Border>
+
+        <!-- Loop Transport Buttons -->
+        <UniformGrid Grid.Row="3" Columns="4" Margin="0,0,0,8">
+            <Button x:Name="PrevPhraseBtn" Content="上一句" Style="{StaticResource DarkButton}" Margin="0,0,6,0" Height="36" Click="PrevPhraseBtn_Click"/>
+            <Button x:Name="ReplayPhraseBtn" Content="重唱這句" Style="{StaticResource GoldButton}" Margin="0,0,6,0" Height="36" Click="ReplayPhraseBtn_Click"/>
+            <Button x:Name="NextPhraseBtn" Content="下一句" Style="{StaticResource DarkButton}" Margin="0,0,6,0" Height="36" Click="NextPhraseBtn_Click"/>
+            <Button x:Name="StopLoopBtn" Content="停止循環" Style="{StaticResource DarkButton}" Height="36" Click="StopLoopBtn_Click"/>
+        </UniformGrid>
+
+        <!-- Record & Compare Row -->
+        <Border Grid.Row="4"
+                Background="{StaticResource CardBg}"
+                BorderBrush="{StaticResource CardBorder}"
+                BorderThickness="1"
+                CornerRadius="12"
+                Padding="10,8"
+                Margin="0,0,0,10">
+            <StackPanel>
+                <UniformGrid Columns="3">
+                    <Button x:Name="RecordBtn" Content="錄製這句" Style="{StaticResource DarkButton}" Margin="0,0,6,0" Height="36" Click="RecordBtn_Click"/>
+                    <Button x:Name="PlaySelfBtn" Content="聽自己" Style="{StaticResource DarkButton}" Margin="0,0,6,0" Height="36" Click="PlaySelfBtn_Click" IsEnabled="False"/>
+                    <Button x:Name="PlayOriginalBtn" Content="聽原唱" Style="{StaticResource GoldButton}" Height="36" Click="PlayOriginalBtn_Click"/>
+                </UniformGrid>
+                <TextBlock x:Name="AudioStatusText"
+                           Text="可錄下目前句段並與原唱對比回放（16kHz 單聲道暫存於本機）"
+                           FontSize="11.5"
+                           Foreground="{StaticResource MutedText}"
+                           TextTrimming="CharacterEllipsis"
+                           Margin="2,6,2,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Practice Notes -->
+        <Border Grid.Row="5"
+                Background="{StaticResource CardBg}"
+                BorderBrush="{StaticResource CardBorder}"
+                BorderThickness="1"
+                CornerRadius="12"
+                Padding="10,8">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <DockPanel Grid.Row="0" Margin="2,0,2,6">
+                    <TextBlock Text="練唱筆記" FontSize="13" FontWeight="SemiBold" Foreground="#E2E5EE" VerticalAlignment="Center"/>
+                    <Button x:Name="SaveNotesBtn"
+                            DockPanel.Dock="Right"
+                            Content="儲存筆記"
+                            Style="{StaticResource GoldButton}"
+                            Padding="10,3"
+                            FontSize="12"
+                            Click="SaveNotesBtn_Click"/>
+                    <TextBlock x:Name="NotesStatusText"
+                               DockPanel.Dock="Right"
+                               Text=""
+                               FontSize="11"
+                               Foreground="{StaticResource MutedText}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,8,0"/>
+                </DockPanel>
+                <TextBox x:Name="NotesTextBox"
+                         Grid.Row="1"
+                         Background="#14161D"
+                         Foreground="#F2F2F5"
+                         CaretBrush="#FFC107"
+                         BorderBrush="#33384A"
+                         BorderThickness="1"
+                         Padding="8,6"
+                         FontSize="12.5"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         VerticalScrollBarVisibility="Auto"
+                         TextChanged="NotesTextBox_TextChanged"/>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

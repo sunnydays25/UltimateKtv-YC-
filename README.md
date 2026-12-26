@@ -29,18 +29,20 @@ UltimateKtv 是一套針對 Windows 平台開發的專業 KTV 點歌與播放系
 - **AI 雙行逐字動態歌詞與即時同步微調**：自動產出 `.ass` 雙行卡拉 OK 逐字變色字幕；內建繁簡雙向智慧檢索（LRCLIB 雲端快車道秒級匹配 + Whisper 本地 AI 背景慢車道轉錄對齊），具備中日英韓多語系防誤轉保護，支援手動補歌詞／重新抓取，並可由手機網頁端一鍵微調歌詞時間偏移（`±0.5s` 與一鍵歸零，電視畫面同步顯示偏移提示）。
 - **AI 伴奏分離安全管線 (HT-Demucs)**：背景 Sidecar 整合 `VocalSeparator`（HT-Demucs ONNX），於模型就緒且系統可用記憶體充裕時自動分離高品質純伴奏音軌並提供乾淨人聲供音高萃取；內建硬體記憶體安全門檻（低記憶體環境自動鎖定 CPU 模式或安全退回即時分頻消人聲與原音分析），絕不阻斷點歌播放。
 - **對唱／合唱多色歌詞與雙端互動選角**：智慧辨識男女對唱、合唱及任意雙歌手名稱標記（如歌手 A / 歌手 B / 合唱），以專屬雙色與合唱色區分歌詞段落；除電視畫面開場互動選角外，手機網頁遙控端亦會於對唱曲目自動浮現合唱選角列（全部伴唱／指定角色），隨時切換並自動聯動原唱／伴唱輔助。
-- **YouTube 純淨舞台主題與檔案管理強化**：支援 YouTube 純淨背景模式（隱藏原片內嵌字幕／雜訊干擾，凸顯動態歌詞）並提供三款可選**舞台背景主題**（深邃純黑、星海夜空、演唱會微光）即時切換；具備啟動載入點播紀錄、更名與刪除連帶清理衍生檔，以及中斷殘留暫存檔（`*.part` / `*.ytdl` / `*.tmp.m4a`）自動清理機制。
+- **YouTube 純淨舞台主題與檔案管理強化**：支援 YouTube 純淨背景模式（隱藏原片內嵌字幕／雜訊干擾，凸顯動態歌詞）並內建三款高質感**平滑漸層舞台背景**（`dark` 深邃純黑、`starry` 星海夜空、`concert` 演唱會微光，無硬邊色帶）即時切換；具備啟動載入點播紀錄、更名與刪除連帶清理衍生檔，以及中斷殘留暫存檔（`*.part` / `*.ytdl` / `*.tmp.m4a`）自動清理機制。
+- **一鍵 AI 模型管理精靈 (v2.2.0)**：於「設定 → AI 模型管理」內建下載精靈，自動偵測本機記憶體與顯示卡並給予模型建議；支援 Whisper (`ggml-small-q5_1.bin`) 一鍵 HTTPS 斷點清理式安全下載與 SHA256 校驗（`htdemucs.onnx` 維持選擇性並支援自訂 HTTPS URL 或環境變數 `KTV_HTDEMUCS_URL`）。
+- **「03 練唱」獨立練唱模式 (v2.2.0)**：主控台新增 `練唱` 按鈕，提供 MicNook 風格的非模態練唱視窗：支援樂句選取與區間循環（自動防震盪回跳）、保留音高的播放變速（`0.5x` – `1.5x`，手機網頁同步提供 `0.75x / 1.0x / 1.25x` 速控）、麥克風樂句錄音與「聽自己／聽原唱」即時回放對比，以及每首歌專屬本機練唱筆記（`*.practice.json`）。
 - **即時音準導引、演唱音名徽章與 3D 樂句熱力圖結算卡**：電視畫面即時繪製膠囊式參考音高導引帶與演唱游標，右上角破框 3D 霓虹玻璃計分牌即時顯示「你的音」目前演唱音名徽章（如 `A3`、`C4`）並搭配動態評語爆發特效（`PERFECT!!` / `GREAT!` / `GOOD` / `COMBO` 連擊粒子）；曲終呈現大型 3D 總結算等級卡（`SSS` ~ `C`、音準、完成度、最高連擊），內建水平**樂句音準熱力圖 (Phrase Heatmap)** 與**最弱樂句時間點教練建議**。
 
 ### 功能完整度與外部需求說明 (Completeness & Requirements)
 
 - **AI 模型權重不包含於原始碼或 Release 壓縮檔**：
-  - Whisper 語音辨識模型 (`ggml-small-q5_1.bin`) 不隨倉庫或發行包散布；首次執行本地轉錄時將自動下載至 `AiSidecar\Models\`（或由使用者自行放入），CPU 推論速度依電腦 CPU 與可用記憶體而異。
+  - Whisper 語音辨識模型 (`ggml-small-q5_1.bin`) 不隨倉庫或發行包散布；可透過「設定 → AI 模型管理」一鍵下載精靈或首次本地轉錄時下載至 `AiSidecar\Models\`（經 HTTPS + SHA256 驗證），CPU 推論速度依電腦 CPU 與可用記憶體而異。
   - HT-Demucs 人聲分離模型 (`htdemucs.onnx`) 為**選擇性**元件，不隨倉庫或發行包散布；未提供模型或記憶體低於安全門檻時，自動退回即時分頻消人聲（L−R）與原音音準分析，不影響點歌播放。如需啟用可自行放入 `AiSidecar\Models\` 或設定環境變數 `KTV_HTDEMUCS_URL`。
 - **加歌程式 SongMgr (`CrazyKTV_SongMgr.exe`)**：原始碼倉庫不含 SongMgr；GitHub Release 發行包會自動併入上游 [JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr) 最新發行版本（`update.json` 亦保留自動補齊與更新機制）。與 `CrazySong.db` SQLite 歌庫完全相容（但若直接在 SongMgr 內更名／刪除 YouTube 歌曲，不會同步清理 `.ass` / `.pitch` / `.ai.json` / `.inst.m4a` 等 AI 衍生檔，建議於 UltimateKtv 內操作）。
 - **`libmpv-2.dll`**：因超過 GitHub 單檔限制不放進 repo，建置 / CI 時透過 `Tools/Get-Libmpv.ps1` 自上游 `JordanChiang/UltimateKtv` 的 `deps-libmpv` 發行版下載，並已打包進本專案 Release 壓縮檔（`Codec/` 與 `Codec_x86/`）。
 - **`AiSidecar` 元件**：Release 會以獨立選擇性元件 `UltimateKtv_AiSidecar_<版本>.zip`（x64）打包並納入完整包，已排除 `DirectML.Debug.*`、`*.pdb` 與模型權重以保持壓縮檔精簡。
-- **已知限制 / 未來可強化項目**：`starry` 與 `concert` 舞台背景目前採用輕量 `lavfi drawbox` 幾何光帶效果；尚未實作獨立的樂句循環慢速練唱模式；CI 自動測試目前針對 x64 執行 AI 單元測試。
+- **已知限制 / 未來可強化項目**：CI 自動測試目前針對 x64 執行 AI 單元測試（已另外納入 x86 編譯檢查）；`htdemucs.onnx` 因無統一官方單檔載點，需由使用者自行提供或透過模型精靈填入自訂 HTTPS 網址。
 
 ---
 
@@ -237,7 +239,7 @@ powershell -ExecutionPolicy Bypass -File scripts\pack-release.ps1 -PublishDir <�
 
 | 資料夾 | 內容 |
 | :--- | :--- |
-| `Playback/` | 播放場次與待播清單 (不依賴 WPF，可單元測試) |
+| `Playback/` | 播放場次、待播清單與練唱控制器 `PracticeController` (不依賴 WPF，可單元測試) |
 | `Player/` | 播放引擎 (DirectShow / libmpv)、電視畫面視窗、錄音 |
 | `Library/` | 資料庫存取與歌庫 (歌曲查詢與寫入) |
 | `Settings/` | 設定檔與設定視窗 |

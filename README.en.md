@@ -31,7 +31,9 @@ It works with song libraries in the CrazyKTV format (Access `CrazySong.mdb` or S
   - Optional HT-Demucs ONNX vocal separation with memory-safety fallback to real-time stereo center-channel vocal removal.
   - Duet / named-singer color-coded lyrics and remote Web UI role selector.
   - Live capsule pitch guide, current sung note badge, 3D arcade combo effects, and end-of-song grade card with 16-block phrase heatmap and weakest-phrase hint.
-  - YouTube pure stage background mode (`dark` / `starry` / `concert`) and remote `±0.5s` lyric sync nudge (`sub-delay`).
+  - Smooth 1080p gradient stage backdrops (`dark` / `starry` / `concert`, no hard bands) for YouTube pure stage background mode, plus remote `±0.5s` lyric sync nudge (`sub-delay`).
+  - **One-Click AI Model Download Wizard (v2.2.0)**: accessible from **Settings → AI Models**, detects RAM/GPU with hardware advice, downloads `ggml-small-q5_1.bin` over HTTPS with SHA256 verification and atomic swap, and supports optional user-supplied `htdemucs.onnx` HTTPS URLs (`KTV_HTDEMUCS_URL`).
+  - **Practice Mode (`03 練唱`, v2.2.0)**: non-modal MicNook-inspired practice window with phrase looping, pitch-preserving playback speed (`0.5x`–`1.5x`, plus Web Remote `0.75x / 1.0x / 1.25x` quick bar), phrase mic recording with instant "Me vs Original" replay, and per-song local notes (`*.practice.json`).
 
 ## Screenshots
 
@@ -56,10 +58,10 @@ Requirements & Completeness Notes:
 - Neither an Access library (`CrazySong.mdb`) nor a SQLite library (`CrazySong.db`) needs the Microsoft Access Database Engine to be installed.
 - **SongMgr** (`CrazyKTV_SongMgr.exe`) is not stored in this source repository; it is bundled in GitHub Release archives from [JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr) and kept up to date by the updater. When `CrazySong.db` exists in the program folder it is used instead of `CrazySong.mdb`. (Note: renaming/deleting YouTube songs inside SongMgr does not clean up AI derivative files such as `.ass`, `.pitch`, `.ai.json`, or `.inst.m4a`; manage YouTube items inside UltimateKtv.)
 - **AI model weights are not bundled** in this repository or in Release zips:
-  - `ggml-small-q5_1.bin` (Whisper): downloaded on demand to `AiSidecar/Models/` on first local transcription (or placed there manually). CPU speed depends on hardware and available RAM.
+  - `ggml-small-q5_1.bin` (Whisper): downloaded on demand to `AiSidecar/Models/` via **Settings → AI Models** (HTTPS + SHA256 verified) or placed there manually. CPU speed depends on hardware and available RAM.
   - `htdemucs.onnx` (HT-Demucs): optional; when absent or when free RAM is below the safety threshold, playback gracefully falls back to real-time stereo vocal removal and original audio analysis.
 - **`AiSidecar`** (x64) is shipped as an optional Release component (`UltimateKtv_AiSidecar_<version>.zip`) and included in the full package, excluding `DirectML.Debug.*`, `*.pdb`, and model weights.
-- **Known limitations**: `starry` and `concert` stage themes currently use lightweight `lavfi drawbox` bands; phrase-loop slow-practice mode is not yet implemented; automated AI unit tests in CI run on x64.
+- **Known limitations**: automated AI unit tests in CI run on x64 (an x86 build check runs alongside on `feat/ai-ktv`); `htdemucs.onnx` requires a user-supplied file or custom HTTPS URL in the model wizard.
 
 To change the interface language, open the settings window and pick one under **UI Language**.
 

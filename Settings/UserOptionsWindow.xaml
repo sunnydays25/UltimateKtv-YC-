@@ -405,6 +405,40 @@
                         </Border>
                     </Grid>
 
+                    <!-- Row 2.7: AI Model Management -->
+                    <Grid Margin="0,2">
+                        <Border Background="{DynamicResource MaterialDesignCardBackground}"
+                                Padding="8" CornerRadius="{StaticResource RadiusXSmall}" Effect="{DynamicResource MaterialDesignShadowDepth1}">
+                            <Grid Height="50">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="AI 模型管理" FontSize="{StaticResource OptionsItemLabelFontSize}" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource MaterialDesignBody}" Margin="0,0,16,0"
+                                           ToolTip="開啟 AI 模型下載與完整性檢查精靈（Whisper / HT-Demucs）"/>
+                                <TextBlock Grid.Column="1"
+                                           Text="Whisper 語音轉錄 / HT-Demucs 人聲分離模型"
+                                           FontSize="{StaticResource OptionsDescriptionFontSize}"
+                                           Opacity="0.72"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource MaterialDesignBody}"/>
+                                <Button x:Name="OpenAiModelWizardButton" Grid.Column="2"
+                                        Content="一鍵下載 / 檢查模型"
+                                        Style="{StaticResource CyberAccentGoldButton}"
+                                        FontSize="{StaticResource OptionsSmallFontSize}"
+                                        FontWeight="SemiBold"
+                                        Height="38"
+                                        Padding="14,2"
+                                        Margin="16,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Click="OpenAiModelWizardButton_Click"/>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
                     <!-- Row 3: Preview + Full Screen -->
                     <Grid Margin="0,2">
                         <Grid.ColumnDefinitions>
