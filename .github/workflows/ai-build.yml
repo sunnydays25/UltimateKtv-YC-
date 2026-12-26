@@ -19,17 +19,18 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      # libmpv 預設自本倉庫 deps-libmpv 預發行版下載 (由 release.yml 的 ensure-deps 自動建立維護)。
       - name: Download libmpv (x64)
         shell: pwsh
         run: |
           ./Tools/Get-Libmpv.ps1 -Arch x64 -CodecDir Codec
-          if (-not (Test-Path Codec/libmpv-2.dll)) { throw 'x64 libmpv download failed' }
+          if (-not (Test-Path Codec/libmpv-2.dll)) { throw 'x64 libmpv download failed (confirm deps-libmpv pre-release exists on this repo)' }
 
       - name: Download libmpv (x86)
         shell: pwsh
         run: |
           ./Tools/Get-Libmpv.ps1 -Arch x86 -CodecDir Codec_x86
-          if (-not (Test-Path Codec_x86/libmpv-2.dll)) { throw 'x86 libmpv download failed' }
+          if (-not (Test-Path Codec_x86/libmpv-2.dll)) { throw 'x86 libmpv download failed (confirm deps-libmpv pre-release exists on this repo)' }
 
       - name: Run AI Unit Tests
         shell: pwsh

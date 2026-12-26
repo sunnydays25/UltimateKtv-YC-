@@ -5,15 +5,17 @@
 .DESCRIPTION
     程式的自動更新 (Update\UpdateManager) 會讀 release 的 update.json，依每個元件的檔案 SHA256
     比對使用者電腦上的檔案，只下載有變動的元件：
-        App        主程式 (根目錄 exe、libs\、Images\、Languages\、wwwroot\、SampleSettings\、Updater、歌庫…，Codec/Tools/SongMgr/AiSidecar 以外)
+        App        主程式 (根目錄 exe、libs\、Images\、Languages\、wwwroot\、SampleSettings\、Updater、歌庫…，Codec/Tools/SongMgr/SongMgrSrc/AiSidecar 以外)
         Codec      影音解碼器 (x64)
         Codec_x86  影音解碼器 (x86；與 SongMgr 共用)
         Tools      yt-dlp / ffmpeg (與 SongMgr 共用)
         AiSidecar  AI 歌詞與音準分析 (選擇性；x64，不含模型權重與除錯檔)
-        SongMgr    加歌程式 (選擇性；一起發佈時才有，見步驟 1b)
+        AiModels   AI 離線模型權重 (選擇性；AiSidecar\Models\*.bin / *.onnx，如 ggml-small-q5_1.bin)
+        SongMgr    加歌程式 (選擇性；由 repo 內 SongMgrSrc/ 建置併入，見步驟 1b)
 
     與上一版 update.json 內容相同的元件不會重新打包，直接沿用上一版的下載網址，
-    所以 Codec / Codec_x86 / Tools / AiSidecar / SongMgr 沒變時，只需要上傳有變的那幾包。也因此舊 release 的附檔不能刪除。
+    所以 Codec / Codec_x86 / Tools / AiSidecar / AiModels / SongMgr 沒變時，只需要上傳有變的那幾包。也因此舊 release 的附檔不能刪除。
+    完整安裝包 UltimateKtv_<版本>.zip 會包含所有已匹配的元件 (All-in-One 單一壓縮檔下載即唱)。
 
     使用步驟：
         1. 把 x64 與 x86 都發佈到「同一個」資料夾 (release 會同時含 UltimateKtv.exe + Codec\ 與
@@ -70,9 +72,10 @@ $OutDir = [IO.Path]::GetFullPath($OutDir).TrimEnd('\')
 # Languages\、wwwroot\、SampleSettings\、UltimateKtv.Updater.* 與歌庫 (歌庫為保留檔，僅首次安裝用)。
 # SongMgr 放在根目錄的檔案：exe 與它的 SQLite 原生檔 (SongMgr 不把原生 DLL 包進 exe，UltimateKtv 用的是 runtimes\ 下的 e_sqlite3.dll)。
 $songMgrRootFile = '^(?i)(CrazyKTV_SongMgr\.|SQLite\.Interop\.dll$)'
+$aiModelFile = '(?i)^AiSidecar\\Models\\.*\.(bin|onnx)$'
 $components = @(
     @{ Name = 'App'; Desc = '主程式'; Zip = "UltimateKtv_App_$version.zip"
-        Match = { param($rel) -not ($rel.StartsWith('Codec\', 'OrdinalIgnoreCase') -or $rel.StartsWith('Codec_x86\', 'OrdinalIgnoreCase') -or $rel.StartsWith('Tools\', 'OrdinalIgnoreCase') -or $rel.StartsWith('SongMgr\', 'OrdinalIgnoreCase') -or $rel.StartsWith('AiSidecar\', 'OrdinalIgnoreCase') -or ($rel -match $songMgrRootFile)) -and ($rel -notmatch '\.pdb$') }
+        Match = { param($rel) -not ($rel.StartsWith('Codec\', 'OrdinalIgnoreCase') -or $rel.StartsWith('Codec_x86\', 'OrdinalIgnoreCase') -or $rel.StartsWith('Tools\', 'OrdinalIgnoreCase') -or $rel.StartsWith('SongMgr\', 'OrdinalIgnoreCase') -or $rel.StartsWith('SongMgrSrc\', 'OrdinalIgnoreCase') -or $rel.StartsWith('AiSidecar\', 'OrdinalIgnoreCase') -or ($rel -match $songMgrRootFile)) -and ($rel -notmatch '\.pdb$') }
     },
     @{ Name = 'Codec'; Desc = '影音解碼器 (Codec)'; Zip = "UltimateKtv_Codec_$version.zip"
         Match = { param($rel) $rel.StartsWith('Codec\', 'OrdinalIgnoreCase') } 
@@ -85,7 +88,11 @@ $components = @(
     },
     # AiSidecar (AI 歌詞轉錄、音準萃取、可選 HT-Demucs 分離)：不含模型權重 (Models\*.bin / *.onnx) 與除錯檔。
     @{ Name = 'AiSidecar'; Desc = 'AI 歌詞與音準分析 (AiSidecar)'; Zip = "UltimateKtv_AiSidecar_$version.zip"; Optional = $true
-        Match = { param($rel) $rel.StartsWith('AiSidecar\', 'OrdinalIgnoreCase') }
+        Match = { param($rel) $rel.StartsWith('AiSidecar\', 'OrdinalIgnoreCase') -and ($rel -notmatch $aiModelFile) }
+    },
+    # AiModels (離線 AI 模型權重，如 ggml-small-q5_1.bin)：獨立元件供差異更新，並會一併納入 All-in-One 完整包。
+    @{ Name = 'AiModels'; Desc = 'AI 離線模型權重 (AiModels)'; Zip = "UltimateKtv_AiModels_$version.zip"; Optional = $true
+        Match = { param($rel) $rel -match $aiModelFile }
     },
     # SongMgr (加歌程式) 一起發佈時才有：單檔 exe 與 SQLite.Interop.dll 攤在根目錄，資料在 SongMgr\，共用 Codec_x86\ / Tools\。
     # 沒把 SongMgr 複製進發佈夾時 (0 個檔案) 自動略過，仍可單獨發 UltimateKtv (Optional)。
@@ -146,7 +153,7 @@ $assetsRoot = Join-Path $PublishDir 'ReleaseAssets'
 $allRels = Get-ChildItem -LiteralPath $PublishDir -Recurse -File |
 Where-Object { -not $_.FullName.StartsWith($assetsRoot + '\', 'OrdinalIgnoreCase') -and -not $_.FullName.StartsWith($OutDir + '\', 'OrdinalIgnoreCase') } |
 ForEach-Object { $_.FullName.Substring($PublishDir.Length + 1) } |
-Where-Object { $_ -notmatch '\.(pdb|log|cfg)$' -and $_ -ne 'settings.json' -and $_ -ne 'update-baseline.json' -and $_ -notmatch '^UltimateKtv_Log.*\.txt$' -and $_ -notmatch '(?i)^AiSidecar\\Models\\.*\.(bin|onnx)$' -and $_ -notmatch '(?i)(^|\\)DirectML\.Debug\.' } |
+Where-Object { $_ -notmatch '\.(pdb|log|cfg)$' -and $_ -ne 'settings.json' -and $_ -ne 'update-baseline.json' -and $_ -notmatch '^UltimateKtv_Log.*\.txt$' -and -not $_.StartsWith('SongMgrSrc\', 'OrdinalIgnoreCase') -and $_ -notmatch '(?i)(^|\\)DirectML\.Debug\.' } |
 Sort-Object
 
 # 2.11.3 之後的 SongMgr 不把 SQLite.Interop.dll 包進 exe，少了它加歌程式開不了 SQLite 歌庫。

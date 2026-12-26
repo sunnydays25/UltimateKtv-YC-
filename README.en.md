@@ -4,7 +4,7 @@
 
 UltimateKtv is a karaoke (KTV) song-request and playback system for Windows. It runs a touch-friendly control console on one screen and full-screen video on a second screen (TV), lets guests request songs from their phones by scanning a QR code, and can turn almost any YouTube music video into a karaoke track by removing the lead vocal in real time.
 
-> **Attribution**: This repository (**UltimateKtv-YC-**) is a fork of **[JordanChiang/UltimateKtv](https://github.com/JordanChiang/UltimateKtv)** adding AI karaoke features (karaoke `.ass` lyrics alignment, live pitch guide & scoring, duet role selection, pure stage themes, and remote lyric sync nudge). Original code remains under the [MIT License](LICENSE) (`Copyright (c) 2026 JordanChiang`). GitHub Releases also bundle **[JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr)**.
+> **Attribution & Self-Hosted Packaging**: This repository (**UltimateKtv-YC-**) is a fork of **[JordanChiang/UltimateKtv](https://github.com/JordanChiang/UltimateKtv)** adding AI karaoke features (karaoke `.ass` lyrics alignment, live pitch guide & scoring, duet role selection, pure stage themes, practice mode, and remote lyric sync nudge). Starting in **v2.3.0**, it is **100% self-contained**: `SongMgrSrc/` (vendored under **[GPL-2.0](SongMgrSrc/LICENSE)**), `deps-libmpv`, and `deps-ai-models` (`ggml-small-q5_1.bin`) are hosted inside this repository and its GitHub Releases with zero runtime/CI reliance on external upstream repositories. Main app code remains under the [MIT License](LICENSE) (`Copyright (c) 2026 JordanChiang`).
 
 It works with song libraries in the CrazyKTV format (Access `CrazySong.mdb` or SQLite `CrazySong.db`).
 
@@ -46,21 +46,24 @@ It works with song libraries in the CrazyKTV format (Access `CrazySong.mdb` or S
 ### StyleSimulator theme preview
 ![StyleSimulator](Docs/StyleSimulator1.jpg)
 
-## Installation
+## Installation (One-Zip All-in-One)
 
 1. Install the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64 runtime for the x64 build, x86 runtime for the x86 build).
-2. Download the full package `UltimateKtv_<version>.zip` from [Releases](https://github.com/sunnydays25/UltimateKtv-YC-/releases) and extract it to a folder.
-3. Run `UltimateKtv.exe` (64-bit) or `UltimateKtv_x86.exe` (32-bit). Both can live in the same folder.
+2. Download **one single archive**: `UltimateKtv_2.3.0.0.zip` (or latest `UltimateKtv_<version>.zip`) from [Releases](https://github.com/sunnydays25/UltimateKtv-YC-/releases) and extract it to a folder.
+3. Run `UltimateKtv.exe` (64-bit) or `UltimateKtv_x86.exe` (32-bit) and start singing!
 
-Requirements & Completeness Notes:
+What is inside the single all-in-one zip (`UltimateKtv_<version>.zip`):
 
-- Windows 10 / 11.
-- Neither an Access library (`CrazySong.mdb`) nor a SQLite library (`CrazySong.db`) needs the Microsoft Access Database Engine to be installed.
-- **SongMgr** (`CrazyKTV_SongMgr.exe`) is not stored in this source repository; it is bundled in GitHub Release archives from [JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr) and kept up to date by the updater. When `CrazySong.db` exists in the program folder it is used instead of `CrazySong.mdb`. (Note: renaming/deleting YouTube songs inside SongMgr does not clean up AI derivative files such as `.ass`, `.pitch`, `.ai.json`, or `.inst.m4a`; manage YouTube items inside UltimateKtv.)
-- **AI model weights are not bundled** in this repository or in Release zips:
-  - `ggml-small-q5_1.bin` (Whisper): downloaded on demand to `AiSidecar/Models/` via **Settings → AI Models** (HTTPS + SHA256 verified) or placed there manually. CPU speed depends on hardware and available RAM.
-  - `htdemucs.onnx` (HT-Demucs): optional; when absent or when free RAM is below the safety threshold, playback gracefully falls back to real-time stereo vocal removal and original audio analysis.
-- **`AiSidecar`** (x64) is shipped as an optional Release component (`UltimateKtv_AiSidecar_<version>.zip`) and included in the full package, excluding `DirectML.Debug.*`, `*.pdb`, and model weights.
+- **Main App (x64 + x86)** (`UltimateKtv.exe`, `UltimateKtv_x86.exe`), `Updater`, and `StyleSimulator`.
+- **SongMgr (`CrazyKTV_SongMgr.exe`, `SQLite.Interop.dll`, `SongMgr/`)** — built directly from in-repo `SongMgrSrc/` (GPL-2.0), launchable directly from **Settings → Song Manager**. When `CrazySong.db` exists in the program folder it is used instead of `CrazySong.mdb`. (Note: renaming/deleting YouTube songs inside SongMgr does not clean up AI derivative files such as `.ass`, `.pitch`, `.ai.json`, or `.inst.m4a`; manage YouTube items inside UltimateKtv.)
+- **`AiSidecar`** (x64, excluding `DirectML.Debug.*` and `*.pdb`) **AND the offline Whisper model (`AiSidecar/Models/ggml-small-q5_1.bin`)** — ready for offline karaoke lyric alignment out of the box! Also published separately as `UltimateKtv_AiSidecar_<version>.zip` and `UltimateKtv_AiModels_<version>.zip` for delta updates.
+- **`libmpv-2.dll`** (x64 / x86), **LAV Filters** (`Codec/`, `Codec_x86/`), and **`yt-dlp` / `ffmpeg`** (`Tools/`).
+
+Requirements & Optional Components:
+
+- Windows 10 / 11. Neither `CrazySong.mdb` nor `CrazySong.db` needs the Microsoft Access Database Engine.
+- **Self-hosted dependencies**: `deps-libmpv` and `deps-ai-models` are hosted on this repository's Releases (`Settings → AI Models` defaults to `sunnydays25/UltimateKtv-YC-` with Hugging Face `ggerganov/whisper.cpp` noted as an upstream mirror).
+- **`htdemucs.onnx` (HT-Demucs vocal separation)** remains **optional** (recommended for PCs with **8 GB+ RAM / GPU**) and is not bundled in the zip. When absent or when free RAM is below the safety threshold, playback gracefully falls back to real-time stereo vocal removal and original audio analysis.
 - **Known limitations**: automated AI unit tests in CI run on x64 (an x86 build check runs alongside on `feat/ai-ktv`); `htdemucs.onnx` requires a user-supplied file or custom HTTPS URL in the model wizard.
 
 To change the interface language, open the settings window and pick one under **UI Language**.
@@ -95,6 +98,6 @@ Bug reports, feature requests and pull requests are welcome on [GitHub Issues](h
 
 ## License
 
-UltimateKtv's own source code is released under the [MIT License](LICENSE) (`Copyright (c) 2026 JordanChiang`).
-
-This fork builds upon [JordanChiang/UltimateKtv](https://github.com/JordanChiang/UltimateKtv) and bundles [JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr) in GitHub Releases. Third-party components (`Codec/`, `Codec_x86/`, `Tools/`, and NuGet packages) are distributed under their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details (for example, LAV Filters is licensed under GPL-2.0; see `Codec/COPYING`).
+- **UltimateKtv main application & AI features**: released under the [MIT License](LICENSE) (`Copyright (c) 2026 JordanChiang`).
+- **SongMgr (`SongMgrSrc/`)**: vendored from [JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr) and built in CI under the **[GPL-2.0 License](SongMgrSrc/LICENSE)** (separate license file at `SongMgrSrc/LICENSE`).
+- **Other third-party components**: `Codec/`, `Codec_x86/`, `Tools/`, NuGet packages, self-hosted `deps-libmpv`, and `ggml-small-q5_1.bin` remain under their respective licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details (for example, LAV Filters is licensed under GPL-2.0; see `Codec/COPYING`).

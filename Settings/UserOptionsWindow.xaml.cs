@@ -1194,6 +1194,37 @@ namespace UltimateKtv
             }
         }
 
+        private void OpenSongMgrButton_Click(object sender, RoutedEventArgs e)
+        {
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            string songMgrPath = System.IO.Path.Combine(baseDir, "CrazyKTV_SongMgr.exe");
+            if (!File.Exists(songMgrPath))
+            {
+                MessageBox.Show(
+                    $"找不到加歌程式：{songMgrPath}\n請確認完整版檔案是否已正確解壓縮至程式目錄。",
+                    Loc.T("Common.Hint"),
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = songMgrPath,
+                    WorkingDirectory = baseDir,
+                    UseShellExecute = true
+                });
+                AppLogger.Log($"Launched SongMgr: {songMgrPath}");
+            }
+            catch (Exception ex)
+            {
+                AppLogger.LogError("Failed to launch CrazyKTV_SongMgr.exe", ex);
+                MessageBox.Show($"無法開啟加歌程式：{ex.Message}", Loc.T("Common.Hint"), MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
         /// <summary>相對路徑以程式目錄為準 (與 MainWindow.YoutubeCacheDir 相同)。</summary>
         private static string ResolveAppPath(string path) =>
             System.IO.Path.IsPathRooted(path) ? path : System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, path);

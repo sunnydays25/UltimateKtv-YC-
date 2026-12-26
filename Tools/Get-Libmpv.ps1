@@ -2,7 +2,9 @@
     [Parameter(Mandatory = $true)][ValidateSet('x64', 'x86')][string]$Arch,
     [Parameter(Mandatory = $true)][string]$CodecDir,
     # 可用環境變數 LIBMPV_BASE_URL 改成鏡像站或本機測試伺服器
-    [string]$BaseUrl = $(if ($env:LIBMPV_BASE_URL) { $env:LIBMPV_BASE_URL } else { 'https://github.com/JordanChiang/UltimateKtv/releases/download/deps-libmpv' })
+    [string]$BaseUrl = $(if ($env:LIBMPV_BASE_URL) { $env:LIBMPV_BASE_URL } else { 'https://github.com/sunnydays25/UltimateKtv-YC-/releases/download/deps-libmpv' }),
+    # 選用的備援下載來源 (預設留空，維持完全自託管)
+    [string]$FallbackBaseUrl = $(if ($env:LIBMPV_FALLBACK_BASE_URL) { $env:LIBMPV_FALLBACK_BASE_URL } else { '' })
 )
 # 下載 libmpv-2.dll 到 Codec / Codec_x86 (檔案超過 GitHub 單檔 100MB 限制，不放進 repo)。
 # 來源：本專案 GitHub Release「deps-libmpv」(pre-release，不會被 Updater 當成更新包) 的 .dll.gz 附件。
@@ -21,38 +23,60 @@ $target = Join-Path $CodecDir 'libmpv-2.dll'
 if (Test-Path -LiteralPath $target) { exit 0 }
 
 $pin = $pins[$Arch]
-$url = "$BaseUrl/$($pin.File)"
-$gz = Join-Path ([IO.Path]::GetTempPath()) ("{0}.{1}" -f $pin.File, [Guid]::NewGuid().ToString('N'))
-$dll = "$gz.dll"
-try {
-    Write-Host "Get-Libmpv: downloading $url"
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $ProgressPreference = 'SilentlyContinue' # PowerShell 5 的進度列會讓下載慢好幾倍
-    Invoke-WebRequest -Uri $url -OutFile $gz -UseBasicParsing
+$candidateBases = @($BaseUrl.TrimEnd('/'))
+if (-not [string]::IsNullOrWhiteSpace($FallbackBaseUrl)) {
+    $fb = $FallbackBaseUrl.TrimEnd('/')
+    if ($candidateBases -notcontains $fb) { $candidateBases += $fb }
+}
 
-    $in = [IO.File]::OpenRead($gz)
+$downloaded = $false
+$lastError = $null
+$lastUrl = "$($candidateBases[0])/$($pin.File)"
+
+foreach ($base in $candidateBases) {
+    $url = "$base/$($pin.File)"
+    $lastUrl = $url
+    $gz = Join-Path ([IO.Path]::GetTempPath()) ("{0}.{1}" -f $pin.File, [Guid]::NewGuid().ToString('N'))
+    $dll = "$gz.dll"
     try {
-        $out = [IO.File]::Create($dll)
+        Write-Host "Get-Libmpv: downloading $url"
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $ProgressPreference = 'SilentlyContinue' # PowerShell 5 的進度列會讓下載慢好幾倍
+        Invoke-WebRequest -Uri $url -OutFile $gz -UseBasicParsing
+
+        $in = [IO.File]::OpenRead($gz)
         try {
-            $unzip = New-Object IO.Compression.GZipStream($in, [IO.Compression.CompressionMode]::Decompress)
-            $unzip.CopyTo($out)
-            $unzip.Dispose()
+            $out = [IO.File]::Create($dll)
+            try {
+                $unzip = New-Object IO.Compression.GZipStream($in, [IO.Compression.CompressionMode]::Decompress)
+                $unzip.CopyTo($out)
+                $unzip.Dispose()
+            }
+            finally { $out.Dispose() }
         }
-        finally { $out.Dispose() }
+        finally { $in.Dispose() }
+
+        $hash = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash
+        if ($hash -ne $pin.Sha256) { throw "SHA256 mismatch: expected $($pin.Sha256), got $hash" }
+
+        New-Item -ItemType Directory -Force -Path $CodecDir | Out-Null
+        Move-Item -LiteralPath $dll -Destination $target
+        Write-Host "Get-Libmpv: saved $target"
+        $downloaded = $true
+        break
     }
-    finally { $in.Dispose() }
-
-    $hash = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash
-    if ($hash -ne $pin.Sha256) { throw "SHA256 mismatch: expected $($pin.Sha256), got $hash" }
-
-    New-Item -ItemType Directory -Force -Path $CodecDir | Out-Null
-    Move-Item -LiteralPath $dll -Destination $target
-    Write-Host "Get-Libmpv: saved $target"
+    catch {
+        $lastError = $_.Exception.Message
+        if ($base -ne $candidateBases[-1]) {
+            Write-Warning "Get-Libmpv: primary download failed from $url ($lastError); trying fallback..."
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $gz, $dll -Force -ErrorAction SilentlyContinue
+    }
 }
-catch {
-    Write-Warning "Get-Libmpv: could not get libmpv for $Arch ($($_.Exception.Message)). The libmpv engine will be unavailable; download $url manually, gunzip it and save it as $target."
-}
-finally {
-    Remove-Item -LiteralPath $gz, $dll -Force -ErrorAction SilentlyContinue
+
+if (-not $downloaded) {
+    Write-Warning "Get-Libmpv: could not get libmpv for $Arch ($lastError). The libmpv engine will be unavailable; download $lastUrl manually, gunzip it and save it as $target."
 }
 exit 0

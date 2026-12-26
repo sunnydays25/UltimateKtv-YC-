@@ -439,6 +439,32 @@
                         </Border>
                     </Grid>
 
+                    <!-- Row 2.8: SongMgr Management -->
+                    <Grid Margin="0,2">
+                        <Border Background="{DynamicResource MaterialDesignCardBackground}"
+                                Padding="8" CornerRadius="{StaticResource RadiusXSmall}" Effect="{DynamicResource MaterialDesignShadowDepth1}">
+                            <Grid Height="50">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="加歌程式管理" FontSize="{StaticResource OptionsItemLabelFontSize}" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource MaterialDesignBody}"
+                                           ToolTip="開啟 CrazyKTV 加歌程式（CrazyKTV_SongMgr.exe）以管理歌庫"/>
+                                <Button x:Name="OpenSongMgrButton" Grid.Column="1"
+                                        Content="開啟加歌程式 (SongMgr)"
+                                        Style="{StaticResource CyberButton}"
+                                        FontSize="{StaticResource OptionsSmallFontSize}"
+                                        FontWeight="SemiBold"
+                                        Height="38"
+                                        Padding="14,2"
+                                        Margin="16,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Click="OpenSongMgrButton_Click"/>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
                     <!-- Row 3: Preview + Full Screen -->
                     <Grid Margin="0,2">
                         <Grid.ColumnDefinitions>

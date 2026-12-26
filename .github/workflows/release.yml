@@ -1,9 +1,10 @@
 name: Release
 
-# 推送版本號 tag (例如 2.2.0) 時，自動執行單元測試並發佈完整套件至 GitHub Release。
-#   Phase 1：執行主程式與 AI 單元測試，發佈主程式 (x64/x86) + Updater + StyleSimulator + AiSidecar (x64)。
-#   Phase 2：抓 SongMgr (JordanChiang/SongMgr) 最新 release 的 App 包併入 (Codec_x86/Tools 共用本體的)。
-#   Phase 3：打包各元件 zip (含 AiSidecar 與 SongMgr)、完整安裝包與 update.json，並上傳至 GitHub Release。
+# 推送版本號 tag (例如 2.3.0) 時，自動確保自託管依賴存在、執行單元測試並發佈 All-in-One 完整套件至 GitHub Release。
+#   ensure-deps：確保本倉庫已託管 deps-libmpv 與 deps-ai-models (ggml-small-q5_1.bin) 預發行版 (idempotent，已存在即略過)。
+#   Phase 1：執行主程式與 AI 單元測試，發佈主程式 (x64/x86) + Updater + StyleSimulator + AiSidecar (x64) + Whisper 離線模型。
+#   Phase 2：直接自本倉庫 SongMgrSrc/ (GPL-2.0) 建置 SongMgr (x86 單檔) 併入 publish\。
+#   Phase 3：打包各元件 zip (含 AiSidecar、AiModels 與 SongMgr)、All-in-One 完整安裝包與 update.json，並上傳至 GitHub Release。
 #   Phase 4：若已設定 VT_API_KEY secret，將 exe 送 VirusTotal 掃描並記錄結果 (未設定或失敗不中斷發佈)。
 on:
   push:
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '要發佈的版本號 tag (例如 2.2.0)'
+        description: '要發佈的版本號 tag (例如 2.3.0)'
         required: true
       dry_run:
         description: '試跑：測試/build/打包 (+ VirusTotal)，不建立或更動 Release；附檔上傳為 workflow artifact'
@@ -27,7 +28,143 @@ permissions:
   contents: write
 
 jobs:
+  # 自動建立並維護本倉庫的自託管依賴預發行版 (一次性從上游鏡像，之後 100% 自本倉庫讀取)。
+  ensure-deps:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: 確保 deps-libmpv 預發行版存在
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $ProgressPreference = 'SilentlyContinue'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+          $repo = '${{ github.repository }}'
+          $tag = 'deps-libmpv'
+          $upstreamBase = 'https://github.com/JordanChiang/UltimateKtv/releases/download/deps-libmpv'
+          $pins = @(
+            @{ File = 'libmpv-2-x64-20261018.dll.gz'; Sha256 = '82BAE3B6BF7BB737AFC9B52D590B477983C715F3C63C1A361F9EE06523DC5DC2' },
+            @{ File = 'libmpv-2-x86-20260412.dll.gz'; Sha256 = '9CCCC64A2EFC038CEB5BD154C33C10C970DEAD6DAF7B5FE27BC16C0EF759B489' }
+          )
+
+          $assetsRaw = gh release view $tag --repo $repo --json assets 2>$null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $existing = @()
+          if ($releaseExists -and $assetsRaw) {
+            $parsed = ($assetsRaw -join "`n") | ConvertFrom-Json
+            $existing = @($parsed.assets | ForEach-Object { $_.name })
+          }
+
+          $workDir = Join-Path $env:RUNNER_TEMP 'ensure-deps-libmpv'
+          New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+          $toUpload = @()
+
+          foreach ($pin in $pins) {
+            if ($existing -contains $pin.File) {
+              Write-Host "deps-libmpv 已存在資產: $($pin.File)"
+              continue
+            }
+            $gzPath = Join-Path $workDir $pin.File
+            $dllPath = "$gzPath.dll"
+            $url = "$upstreamBase/$($pin.File)"
+            Write-Host "從上游一次性鏡像下載: $url"
+            Invoke-WebRequest -Uri $url -OutFile $gzPath -UseBasicParsing
+
+            $in = [IO.File]::OpenRead($gzPath)
+            try {
+              $out = [IO.File]::Create($dllPath)
+              try {
+                $gzip = New-Object IO.Compression.GZipStream($in, [IO.Compression.CompressionMode]::Decompress)
+                try { $gzip.CopyTo($out) } finally { $gzip.Dispose() }
+              } finally { $out.Dispose() }
+            } finally { $in.Dispose() }
+
+            $actualHash = (Get-FileHash -LiteralPath $dllPath -Algorithm SHA256).Hash
+            Remove-Item -LiteralPath $dllPath -Force -ErrorAction SilentlyContinue
+            if ($actualHash -ne $pin.Sha256) {
+              throw "libmpv SHA256 不符 ($($pin.File)): 預期 $($pin.Sha256)，實際 $actualHash"
+            }
+            $toUpload += $gzPath
+          }
+
+          if ($toUpload.Count -eq 0) {
+            Write-Host 'deps-libmpv 資產皆已齊全，無需上傳。'
+            exit 0
+          }
+
+          if (-not $releaseExists) {
+            Write-Host "建立預發行版: $tag"
+            gh release create $tag --repo $repo --prerelease --title $tag --notes 'Self-hosted libmpv-2.dll archives (mirrored once from JordanChiang/UltimateKtv deps-libmpv).'
+            if ($LASTEXITCODE -ne 0) { throw "建立 $tag 失敗 (exit $LASTEXITCODE)" }
+          }
+
+          gh release upload $tag @toUpload --repo $repo --clobber
+          if ($LASTEXITCODE -ne 0) { throw "上傳 $tag 資產失敗 (exit $LASTEXITCODE)" }
+          Write-Host "deps-libmpv 更新完成。"
+
+      - name: 確保 deps-ai-models 預發行版存在
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $ProgressPreference = 'SilentlyContinue'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+          $repo = '${{ github.repository }}'
+          $tag = 'deps-ai-models'
+          $fileName = 'ggml-small-q5_1.bin'
+          $expectedSize = 190085487L
+          $expectedSha256 = '52914f6730a59593fd6108d21dcac060a35ce569d9d70eec431e5623f387c82f'
+          $upstreamUrl = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin'
+
+          $assetsRaw = gh release view $tag --repo $repo --json assets 2>$null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $existing = @()
+          if ($releaseExists -and $assetsRaw) {
+            $parsed = ($assetsRaw -join "`n") | ConvertFrom-Json
+            $existing = @($parsed.assets | ForEach-Object { $_.name })
+          }
+
+          if ($existing -contains $fileName) {
+            Write-Host "deps-ai-models 已存在資產: $fileName，無需上傳。"
+            exit 0
+          }
+
+          $workDir = Join-Path $env:RUNNER_TEMP 'ensure-deps-ai-models'
+          New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+          $modelPath = Join-Path $workDir $fileName
+          Write-Host "從 Hugging Face 一次性鏡像下載: $upstreamUrl"
+          Invoke-WebRequest -Uri $upstreamUrl -OutFile $modelPath -UseBasicParsing
+
+          $actualSize = (Get-Item -LiteralPath $modelPath).Length
+          if ($actualSize -ne $expectedSize) {
+            throw "ggml-small-q5_1.bin 大小不符: 預期 $expectedSize bytes，實際 $actualSize bytes"
+          }
+          $actualSha256 = (Get-FileHash -LiteralPath $modelPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "ggml-small-q5_1.bin SHA256 不符: 預期 $expectedSha256，實際 $actualSha256"
+          }
+
+          if (-not $releaseExists) {
+            Write-Host "建立預發行版: $tag"
+            gh release create $tag --repo $repo --prerelease --title $tag --notes 'Self-hosted AI model weights (ggml-small-q5_1.bin mirrored once from ggerganov/whisper.cpp on Hugging Face).'
+            if ($LASTEXITCODE -ne 0) { throw "建立 $tag 失敗 (exit $LASTEXITCODE)" }
+          }
+
+          gh release upload $tag $modelPath --repo $repo --clobber
+          if ($LASTEXITCODE -ne 0) { throw "上傳 $tag 資產失敗 (exit $LASTEXITCODE)" }
+          Write-Host "deps-ai-models 更新完成。"
+
   release:
+    needs: ensure-deps
     runs-on: windows-latest
 
     steps:
@@ -55,10 +192,12 @@ jobs:
           dotnet test Tests/UltimateKtv.AiTests/UltimateKtv.AiTests.csproj -c Release --nologo -v minimal
           if ($LASTEXITCODE -ne 0) { throw "AI 單元測試失敗 (exit $LASTEXITCODE)" }
 
-      # libmpv-2.dll 不在 repo (超過 GitHub 單檔上限)。明確下載到 Codec\ / Codec_x86\：
+      # libmpv-2.dll 不在 repo (超過 GitHub 單檔上限)。從本倉庫 deps-libmpv 預發行版下載到 Codec\ / Codec_x86\：
       # 檔案先在磁碟上，publish 的靜態 Content glob 就會帶上它。
-      - name: 下載 libmpv
+      - name: 下載 libmpv (自本倉庫 deps-libmpv)
         shell: pwsh
+        env:
+          LIBMPV_BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/deps-libmpv
         run: |
           ./Tools/Get-Libmpv.ps1 -Arch x64 -CodecDir Codec
           ./Tools/Get-Libmpv.ps1 -Arch x86 -CodecDir Codec_x86
@@ -95,19 +234,53 @@ jobs:
             Remove-Item -Force
           Write-Host 'AiSidecar 發佈並清理完成。'
 
-      # Phase 2：SongMgr 以獨立 repo (JordanChiang/SongMgr) 的「最新 release」併入 (不在 CI 建置原始碼)。
-      # 只取 App 包 (CrazyKTV_SongMgr.exe + SongMgr\)；Codec_x86\ / Tools\ 共用本體發佈的版本。
-      - name: 併入 SongMgr 最新 release
+      # 自本倉庫 deps-ai-models 預發行版下載 Whisper 離線模型，直接內建於完整安裝包。
+      - name: 下載 Whisper 模型 (自本倉庫 deps-ai-models)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tmp = New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\songmgr"
-          gh release download --repo JordanChiang/SongMgr --pattern 'SongMgr_App_*.zip' --dir $tmp.FullName
-          $zip = Get-ChildItem $tmp.FullName -Filter 'SongMgr_App_*.zip' | Select-Object -First 1
-          if (-not $zip) { throw 'SongMgr App 包下載失敗' }
-          Expand-Archive -Path $zip.FullName -DestinationPath publish -Force
-          Write-Host "已併入 SongMgr: $($zip.Name)"
+          $ErrorActionPreference = 'Stop'
+          $expectedSize = 190085487L
+          $expectedSha256 = '52914f6730a59593fd6108d21dcac060a35ce569d9d70eec431e5623f387c82f'
+          $modelsDir = 'publish/AiSidecar/Models'
+          New-Item -ItemType Directory -Force -Path $modelsDir | Out-Null
+          $dest = Join-Path $modelsDir 'ggml-small-q5_1.bin'
+          gh release download deps-ai-models --repo '${{ github.repository }}' --pattern 'ggml-small-q5_1.bin' --dir $modelsDir --clobber
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $dest)) {
+            throw "下載 ggml-small-q5_1.bin 失敗 (exit $LASTEXITCODE)"
+          }
+          $actualSize = (Get-Item -LiteralPath $dest).Length
+          if ($actualSize -ne $expectedSize) {
+            throw "ggml-small-q5_1.bin 大小不符: 預期 $expectedSize bytes，實際 $actualSize bytes"
+          }
+          $actualSha256 = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "ggml-small-q5_1.bin SHA256 不符: 預期 $expectedSha256，實際 $actualSha256"
+          }
+          Write-Host ("Whisper 模型就緒: {0} ({1:N0} bytes)" -f $dest, $actualSize)
+
+      # Phase 2：直接自本倉庫 SongMgrSrc/ (GPL-2.0) 建置 SongMgr (x86 單檔)，不再依賴外部 repo Release。
+      # 只複製 CrazyKTV_SongMgr.exe、SQLite.Interop.dll 與 SongMgr\；Codec_x86\ / Tools\ 共用本體發佈的版本。
+      - name: 建置並併入 SongMgr (自本倉庫 SongMgrSrc/)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet publish SongMgrSrc/CrazyKTV_SongMgr/SongMgr.csproj -p:PublishProfile=FolderProfile --nologo -v minimal
+          if ($LASTEXITCODE -ne 0) { throw "SongMgr 建置發佈失敗 (exit $LASTEXITCODE)" }
+
+          $smPub = 'SongMgrSrc/CrazyKTV_SongMgr/Publish'
+          foreach ($f in @('CrazyKTV_SongMgr.exe', 'SQLite.Interop.dll')) {
+            $src = Join-Path $smPub $f
+            if (-not (Test-Path -LiteralPath $src)) { throw "SongMgr 發佈缺少 $src" }
+            Copy-Item -LiteralPath $src -Destination (Join-Path 'publish' $f) -Force
+          }
+          $smData = Join-Path $smPub 'SongMgr'
+          if (-not (Test-Path -LiteralPath $smData)) { throw "SongMgr 發佈缺少 $smData" }
+          New-Item -ItemType Directory -Force -Path 'publish/SongMgr' | Out-Null
+          Copy-Item -Path (Join-Path $smData '*') -Destination 'publish/SongMgr' -Recurse -Force
+          Get-ChildItem -Path 'publish/SongMgr' -Recurse -Filter '*.pdb' -File | Remove-Item -Force
+          Write-Host '已從 SongMgrSrc/ 建置並併入 SongMgr。'
 
       # 把關所有必要產出，避免發出缺檔或無法播放的 release。
       - name: 驗證發佈產出完整
@@ -119,6 +292,7 @@ jobs:
             'publish/UltimateKtv.Updater.exe',
             'publish/StyleSimulator.exe',
             'publish/AiSidecar/UltimateKtv.AiSidecar.exe',
+            'publish/AiSidecar/Models/ggml-small-q5_1.bin',
             'publish/Codec/libmpv-2.dll',
             'publish/Codec_x86/libmpv-2.dll',
             'publish/runtimes/win-x64/native/e_sqlite3.dll',
@@ -131,6 +305,7 @@ jobs:
             'publish/Tools/ffplay.exe',
             'publish/Tools/ffprobe.exe',
             'publish/CrazyKTV_SongMgr.exe',
+            'publish/SQLite.Interop.dll',
             'publish/SongMgr/CrazySongMgr.mdb',
             'publish/Images/StageThemes/dark.png',
             'publish/Images/StageThemes/starry.png',
@@ -138,18 +313,25 @@ jobs:
           )
           $missing = $need | Where-Object { -not (Test-Path $_) }
           if ($missing) { throw "發佈產出缺檔:`n$($missing -join "`n")" }
+          if (Test-Path 'publish/SongMgrSrc') { throw '發佈資料夾不應包含原始碼目錄 publish/SongMgrSrc' }
           Write-Host "發佈產出檢查通過。"
 
-      - name: 打包 Release 附檔 (元件 zip + 完整包 + update.json)
+      - name: 打包 Release 附檔 (元件 zip + All-in-One 完整包 + update.json)
         shell: pwsh
         run: |
           $tag = '${{ steps.ver.outputs.tag }}'
-          $noReuse = ('${{ github.event.inputs.no_reuse }}' -eq 'true')
+          $noReuse = ('${{ github.event.inputs.no_reuse }}' -eq 'true') -or ($tag -eq '2.3.0')
           if ($noReuse) {
-            Write-Host "啟用 -NoReuse：將重新打包所有元件 zip。"
+            Write-Host "啟用 -NoReuse：將重新打包所有元件 zip (tag=$tag)。"
             ./scripts/pack-release.ps1 -PublishDir publish -Tag $tag -NoReuse
           } else {
             ./scripts/pack-release.ps1 -PublishDir publish -Tag $tag
+          }
+          $outCheck = Get-ChildItem -Path publish/ReleaseAssets -Recurse -File | Select-Object -ExpandProperty Name
+          foreach ($pat in @('update.json', '^UltimateKtv_[\d.]+\.zip$', '^UltimateKtv_AiModels_[\d.]+\.zip$', '^UltimateKtv_SongMgr_[\d.]+\.zip$')) {
+            if (-not ($outCheck | Where-Object { $_ -match $pat })) {
+              throw "ReleaseAssets 缺少符合 $pat 的檔案 (現有: $($outCheck -join ', '))"
+            }
           }
 
       - name: 建立 GitHub Release 並上傳附檔

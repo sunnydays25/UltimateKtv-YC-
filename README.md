@@ -4,7 +4,7 @@
 
 UltimateKtv 是一套針對 Windows 平台開發的專業 KTV 點歌與播放系統，支援雙螢幕獨立顯示、手機網頁端遠端點歌、YouTube 線上影音搜索播放以及硬體加速解碼等多項進階功能，為家庭娛樂提供完整的解決方案。
 
-> 本倉庫 (**UltimateKtv-YC-**) 為 **[JordanChiang/UltimateKtv](https://github.com/JordanChiang/UltimateKtv)** 的分支強化版，整合 AI 逐字歌詞對齊、即時音準導引與計分、對唱選角與純淨舞台主題等功能，並保留對上游專案及 **[JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr)** 的完整致謝與 MIT 授權。
+> 本倉庫 (**UltimateKtv-YC-**) 為 **[JordanChiang/UltimateKtv](https://github.com/JordanChiang/UltimateKtv)** 的分支強化版，整合 AI 逐字歌詞對齊、即時音準導引與計分、對唱選角與純淨舞台主題等功能，並已達成 **100% 自託管、單一壓縮檔解壓即唱**：`SongMgrSrc/`（GPL-2.0）、`deps-libmpv` 與 Whisper 離線模型 `deps-ai-models` 皆已納入本倉庫或本倉庫 Releases，執行期與 CI 不再依賴外部上游倉庫。主程式維持 MIT 授權（見 [LICENSE](LICENSE)），`SongMgrSrc/` 維持 [GPL-2.0](SongMgrSrc/LICENSE)。
 
 ## 功能簡介 (Features)
 
@@ -22,7 +22,7 @@ UltimateKtv 是一套針對 Windows 平台開發的專業 KTV 點歌與播放系
 - **動態效果**：背景流動光暈 (切換分類換色、播放時呼吸、暫停時變暗、切歌時掃光)、玻璃質感半透明面板、點歌時歌名飛入待播清單；可用 `themesettings.json` 的 `VisualEffects` 一次關閉 (改了要重新啟動)。
 - **歌庫**：Access (`CrazySong.mdb`) 或 SQLite (`CrazySong.db`)。執行目錄有 `CrazySong.db` 時優先使用 SQLite；`CrazySong.db` 由 CrazyKTV 加歌程式 (SongMgr) 的「匯出 SQLite 資料庫」產生。
 - **配色與多國語言**：可自訂配色 (`SampleSettings/` 有範本，`StyleSimulator.exe` 可即時預覽)；介面語言檔放在 `Languages/`，可自行新增。
-- **自動更新**：從 GitHub Release 檢查並套用新版本。Release 附一份 `update.json` 清單，把發佈檔案分成主程式、Codec、Codec_x86、Tools 四個元件 (若與加歌程式 SongMgr 一起發佈則多一個 SongMgr 元件)；更新時依檔案 SHA256 比對，只下載有變動的元件 (例如只改主程式時不必重抓解碼器與工具)；歌庫、SongMgr 的歌庫/自訂語系會保留不覆蓋；使用者可能自行更新的工具 (`yt-dlp`/`yt-dlp_x86`/`ffmpeg`) 採「沒動過才更新」——與上次安裝的版本相同 (沒改過) 才更新成新版，被你 `yt-dlp -U` 或手動換過就保留、不蓋回 (基準記在執行目錄的 `update-baseline.json`)；Codec/Codec_x86 與 `ffplay`/`ffprobe` 維持雜湊同步。若該版本沒有一起發佈 SongMgr，更新時會改從加歌程式自己的 Release (`JordanChiang/SongMgr`) 補上並保持更新 (同樣依 SHA256 只抓有變動的元件)：兩邊共用的 Codec_x86 是同一份、工具 exe 又依「沒動過才更新」處理，因此補 SongMgr 時通常只下載加歌程式本體 (`CrazyKTV_SongMgr.exe`、`SQLite.Interop.dll` 與 `SongMgr\` 資料；若本機還沒有 `ffplay`/`ffprobe` 則會補下載一次工具)，讓加歌程式自動安裝、不必手動下載。也可直接執行 `UltimateKtv.Updater.exe` 手動檢查 (x64 / x86 放在同一個資料夾時，依作業系統位元選擇要更新與啟動的主程式)。
+- **自動更新**：從本倉庫 (`sunnydays25/UltimateKtv-YC-`) GitHub Release 檢查並套用新版本。Release 附一份 `update.json` 清單，把發佈檔案分成主程式 (`App`)、解碼器 (`Codec` / `Codec_x86`)、工具 (`Tools`)、AI 背景服務 (`AiSidecar`)、AI 離線模型 (`AiModels`) 與加歌程式 (`SongMgr`) 等元件；更新時依檔案 SHA256 比對，只下載有變動的元件 (例如只改主程式時不必重抓解碼器、工具、Whisper 模型或 SongMgr)；歌庫、SongMgr 的歌庫/自訂語系會保留不覆蓋；使用者可能自行更新的工具 (`yt-dlp`/`yt-dlp_x86`/`ffmpeg`) 採「沒動過才更新」——與上次安裝的版本相同 (沒改過) 才更新成新版，被你 `yt-dlp -U` 或手動換過就保留、不蓋回 (基準記在執行目錄的 `update-baseline.json`)；Codec/Codec_x86 與 `ffplay`/`ffprobe` 維持雜湊同步。也可直接執行 `UltimateKtv.Updater.exe` 手動檢查 (x64 / x86 放在同一個資料夾時，依作業系統位元選擇要更新與啟動的主程式)。
 
 ### AI 歡唱強化功能 (AI Karaoke Features)
 
@@ -34,15 +34,20 @@ UltimateKtv 是一套針對 Windows 平台開發的專業 KTV 點歌與播放系
 - **「03 練唱」獨立練唱模式 (v2.2.0)**：主控台新增 `練唱` 按鈕，提供 MicNook 風格的非模態練唱視窗：支援樂句選取與區間循環（自動防震盪回跳）、保留音高的播放變速（`0.5x` – `1.5x`，手機網頁同步提供 `0.75x / 1.0x / 1.25x` 速控）、麥克風樂句錄音與「聽自己／聽原唱」即時回放對比，以及每首歌專屬本機練唱筆記（`*.practice.json`）。
 - **即時音準導引、演唱音名徽章與 3D 樂句熱力圖結算卡**：電視畫面即時繪製膠囊式參考音高導引帶與演唱游標，右上角破框 3D 霓虹玻璃計分牌即時顯示「你的音」目前演唱音名徽章（如 `A3`、`C4`）並搭配動態評語爆發特效（`PERFECT!!` / `GREAT!` / `GOOD` / `COMBO` 連擊粒子）；曲終呈現大型 3D 總結算等級卡（`SSS` ~ `C`、音準、完成度、最高連擊），內建水平**樂句音準熱力圖 (Phrase Heatmap)** 與**最弱樂句時間點教練建議**。
 
-### 功能完整度與外部需求說明 (Completeness & Requirements)
+### 一鍵安裝與完整性說明 (One-Zip All-in-One & Completeness)
 
-- **AI 模型權重不包含於原始碼或 Release 壓縮檔**：
-  - Whisper 語音辨識模型 (`ggml-small-q5_1.bin`) 不隨倉庫或發行包散布；可透過「設定 → AI 模型管理」一鍵下載精靈或首次本地轉錄時下載至 `AiSidecar\Models\`（經 HTTPS + SHA256 驗證），CPU 推論速度依電腦 CPU 與可用記憶體而異。
-  - HT-Demucs 人聲分離模型 (`htdemucs.onnx`) 為**選擇性**元件，不隨倉庫或發行包散布；未提供模型或記憶體低於安全門檻時，自動退回即時分頻消人聲（L−R）與原音音準分析，不影響點歌播放。如需啟用可自行放入 `AiSidecar\Models\` 或設定環境變數 `KTV_HTDEMUCS_URL`。
-- **加歌程式 SongMgr (`CrazyKTV_SongMgr.exe`)**：原始碼倉庫不含 SongMgr；GitHub Release 發行包會自動併入上游 [JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr) 最新發行版本（`update.json` 亦保留自動補齊與更新機制）。與 `CrazySong.db` SQLite 歌庫完全相容（但若直接在 SongMgr 內更名／刪除 YouTube 歌曲，不會同步清理 `.ass` / `.pitch` / `.ai.json` / `.inst.m4a` 等 AI 衍生檔，建議於 UltimateKtv 內操作）。
-- **`libmpv-2.dll`**：因超過 GitHub 單檔限制不放進 repo，建置 / CI 時透過 `Tools/Get-Libmpv.ps1` 自上游 `JordanChiang/UltimateKtv` 的 `deps-libmpv` 發行版下載，並已打包進本專案 Release 壓縮檔（`Codec/` 與 `Codec_x86/`）。
-- **`AiSidecar` 元件**：Release 會以獨立選擇性元件 `UltimateKtv_AiSidecar_<版本>.zip`（x64）打包並納入完整包，已排除 `DirectML.Debug.*`、`*.pdb` 與模型權重以保持壓縮檔精簡。
-- **已知限制 / 未來可強化項目**：CI 自動測試目前針對 x64 執行 AI 單元測試（已另外納入 x86 編譯檢查）；`htdemucs.onnx` 因無統一官方單檔載點，需由使用者自行提供或透過模型精靈填入自訂 HTTPS 網址。
+- **單一壓縮檔解壓即唱 (v2.3.0+)**：只要到本倉庫 [Releases](https://github.com/sunnydays25/UltimateKtv-YC-/releases) 下載 **1 個**完整包 `UltimateKtv_2.3.0.0.zip`（需先安裝 .NET 8 Desktop Runtime），解壓即可直接使用，內含：
+  - 主程式 **x64 + x86** (`UltimateKtv.exe` / `UltimateKtv_x86.exe`)、`Updater`、`StyleSimulator`
+  - **加歌程式 SongMgr** (`CrazyKTV_SongMgr.exe`、`SQLite.Interop.dll`、`SongMgr\`)，亦可直接從「設定 → 加歌程式管理」一鍵開啟
+  - **AI 背景服務 `AiSidecar`** (x64，已排除 `DirectML.Debug.*` 與 `*.pdb`)
+  - **Whisper 離線語音辨識模型 (`AiSidecar\Models\ggml-small-q5_1.bin`)** — 已內建於完整包，離線即可轉錄對齊逐字歌詞！
+  - **`libmpv-2.dll`** (x64 / x86)、**LAV Filters** (`Codec\` / `Codec_x86\`)、**`yt-dlp` / `ffmpeg`** (`Tools\`)
+- **完全自託管 (Self-Contained)**：`SongMgrSrc/`（GPL-2.0）已內建於本倉庫並在 CI 直接建置；`deps-libmpv` 與 `deps-ai-models` 皆鏡像託管於本倉庫 Releases，執行期與 CI 不再依賴 `JordanChiang/UltimateKtv` 或 `JordanChiang/SongMgr`。
+- **AI 模型說明**：
+  - Whisper 模型 (`ggml-small-q5_1.bin`) 隨完整包內建，並獨立打包為 `UltimateKtv_AiModels_<版本>.zip` 元件供差異更新；如需重新下載，「設定 → AI 模型管理」預設會從本倉庫 `deps-ai-models` 下載並執行 SHA256 校驗（上游備援為 Hugging Face `ggerganov/whisper.cpp`）。
+  - **HT-Demucs 人聲分離模型 (`htdemucs.onnx`)** 仍為**選擇性**元件（建議 **8 GB 以上記憶體 / GPU** 電腦使用），不隨倉庫或發行包散布；未提供模型或記憶體低於安全門檻時，自動退回即時分頻消人聲（L−R）與原音音準分析，不影響點歌播放。如需啟用可自行放入 `AiSidecar\Models\` 或設定環境變數 `KTV_HTDEMUCS_URL`。
+- **加歌程式 SongMgr 注意事項**：與 `CrazySong.db` SQLite 歌庫完全相容（若直接在 SongMgr 內更名／刪除 YouTube 歌曲，不會同步清理 `.ass` / `.pitch` / `.ai.json` / `.inst.m4a` 等 AI 衍生檔，建議於 UltimateKtv 內操作）。
+- **已知限制 / 未來可強化項目**：CI 自動測試目前針對 x64 執行主程式與 AI 單元測試（已另外納入 x86 編譯檢查）；`htdemucs.onnx` 因無統一官方單檔載點，需由使用者自行提供或透過模型精靈填入自訂 HTTPS 網址。
 
 ---
 
@@ -227,9 +232,9 @@ Tools\  Languages\  wwwroot\                兩者共用
 powershell -ExecutionPolicy Bypass -File scripts\pack-release.ps1 -PublishDir <發佈資料夾>
 ```
 
-會輸出 `update.json` (更新清單)、各元件 zip (`UltimateKtv_App_*`、`Codec_*`、`Codec_x86_*`、`Tools_*`、`AiSidecar_*`、`SongMgr_*`) 與完整安裝包 (`UltimateKtv_<版本>.zip`)。
+會輸出 `update.json` (更新清單)、各元件 zip (`UltimateKtv_App_*`、`Codec_*`、`Codec_x86_*`、`Tools_*`、`AiSidecar_*`、`AiModels_*`、`SongMgr_*`) 與完整安裝包 (`UltimateKtv_<版本>.zip`)。
 
-> **一起發佈 SongMgr (加歌程式，可選)**：先把 SongMgr 的發佈內容也複製進同一個發佈資料夾 (`CrazyKTV_SongMgr.exe` 與 `SQLite.Interop.dll` 攤在根目錄、資料在 `SongMgr\`)，腳本就會多產生一包 `SongMgr_*.zip` 元件。SongMgr 與 UltimateKtv 共用 `Codec_x86\`、`Tools\` (版本相容時不必重複放；SongMgr 需要的額外工具如 `ffplay`/`ffprobe` 再併入 `Tools\`)。沒有複製 SongMgr 時該元件會自動略過，照常只發 UltimateKtv。與上一版清單相同的元件不會重新打包、直接沿用舊 Release 的下載網址，所以 Codec / Tools 沒變時只需上傳主程式那一包；也因此**舊 Release 的附檔不能刪除**。建立 tag 為版本號的 Release 時，`update.json` 與完整包一定要上傳。沒有 `update.json` 的舊 Release 會退回下載完整包。
+> **完全整合發行**：CI (`release.yml`) 會自動由本倉庫 `SongMgrSrc/` 建置 SongMgr、並由本倉庫 `deps-libmpv` / `deps-ai-models` 預發行版下載 `libmpv-2.dll` 與 `ggml-small-q5_1.bin` 併入同一個 `UltimateKtv_<版本>.zip` 完整包（同時維持獨立元件 zip 供差異更新）。與上一版清單相同的元件不會重新打包、直接沿用舊 Release 的下載網址；也因此**舊 Release 的附檔不能刪除**。建立 tag 為版本號的 Release 時，`update.json` 與完整包一定要上傳。
 
 ---
 
@@ -292,6 +297,6 @@ powershell -ExecutionPolicy Bypass -File scripts\pack-release.ps1 -PublishDir <�
 
 ## 授權 (License)
 
-UltimateKtv 本身的原始碼以 [MIT License](LICENSE) 授權 (`Copyright (c) 2026 JordanChiang`)。
-
-本分支基於上游 [JordanChiang/UltimateKtv](https://github.com/JordanChiang/UltimateKtv) 開發，並於 Release 整合 [JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr)。隨附的第三方元件 (`Codec/`、`Codec_x86/`、`Tools/` 與 NuGet 套件) 各依其授權條款散布，完整清單與說明請見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)（例如 LAV Filters 為 GPL-2.0，見 `Codec/COPYING`）。
+- **UltimateKtv 主程式與 AI 功能原始碼**：以 [MIT License](LICENSE) 授權 (`Copyright (c) 2026 JordanChiang`)。
+- **加歌程式 `SongMgrSrc/`**：自上游 [JordanChiang/SongMgr](https://github.com/JordanChiang/SongMgr) 納入本倉庫並於 CI 建置，依原專案 **[GPL-2.0](SongMgrSrc/LICENSE)** 條款授權（獨立授權文件見 `SongMgrSrc/LICENSE`）。
+- **其他第三方元件**：`Codec/`、`Codec_x86/`、`Tools/`、NuGet 套件、自託管鏡像之 `deps-libmpv` 與 `ggml-small-q5_1.bin` 各依其授權條款散布，完整清單與說明請見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)（例如 LAV Filters 為 GPL-2.0，見 `Codec/COPYING`）。

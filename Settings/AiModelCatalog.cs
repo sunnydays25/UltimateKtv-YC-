@@ -28,13 +28,13 @@ namespace UltimateKtv
         public const string HtDemucsModelId = "htdemucs-onnx";
         public const string HtDemucsEnvVar = "KTV_HTDEMUCS_URL";
 
-        /// <summary>Whisper 語音轉錄模型 (small-q5_1)。</summary>
+        /// <summary>Whisper 語音轉錄模型 (small-q5_1)。預設指向本專案自託管 Releases (deps-ai-models)；Hugging Face 為上游備援來源。</summary>
         public static AiModelDescriptor WhisperSmallQ5_1 { get; } = new(
             Id: WhisperModelId,
             DisplayName: "Whisper 語音轉錄模型 (small-q5_1)",
             FileName: "ggml-small-q5_1.bin",
-            Description: "用於 AI 自動產生逐字歌詞時間軸與歌曲語音辨識，建議系統記憶體 4 GB 以上。",
-            DefaultUrl: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
+            Description: "用於 AI 自動產生逐字歌詞時間軸與歌曲語音辨識，建議系統記憶體 4 GB 以上。預設自本專案 Releases (deps-ai-models) 下載，亦可手動填入 Hugging Face 鏡像網址 (ggerganov/whisper.cpp)。",
+            DefaultUrl: "https://github.com/sunnydays25/UltimateKtv-YC-/releases/download/deps-ai-models/ggml-small-q5_1.bin",
             ExpectedBytes: 190_085_487L,
             ExpectedSha256: "52914f6730a59593fd6108d21dcac060a35ce569d9d70eec431e5623f387c82f",
             MinRecommendedRamGb: 4,

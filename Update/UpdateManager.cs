@@ -17,8 +17,7 @@ namespace UltimateKtv.Services
     {
         private const string DefaultUpdateUrl = "https://api.github.com/repos/sunnydays25/UltimateKtv-YC-/releases/latest";
         private const string ManifestAssetName = "update.json";
-        // 加歌程式 SongMgr 的獨立 repo：UltimateKtv 沒 bundle SongMgr 時，從這裡補下載 (見 BuildSongMgrPlanAsync)。
-        private const string SongMgrReleaseUrl = "https://api.github.com/repos/JordanChiang/SongMgr/releases/latest";
+        // 加歌程式 SongMgr 已直接由本專案 SongMgrSrc/ 建置並隨 update.json 一起發佈，不再向外部 repo 檢查或下載。
         private const string SongMgrComponentName = "SongMgr";
         private static readonly HttpClient _httpClient;
 
@@ -121,43 +120,38 @@ namespace UltimateKtv.Services
                 }
 
                 // 5. 準備下載清單
-                //    UltimateKtv 本身：有新版才下載 (差異更新優先，無 update.json 退回完整包)。
-                //    SongMgr：UltimateKtv 沒 bundle 時，獨立從 SongMgr repo 補 (不受 UltimateKtv 是否有新版影響，
-                //    所以不在這裡用 latestVersion <= currentVersion 提早 return)。
-                string appDir = AppDomain.CurrentDomain.BaseDirectory;
+                //    本專案自 v2.3.0 起已完全自託管並將 SongMgr 與 AI 模型隨 release 一起發佈，
+                //    不再向外部 repo 補抓元件，因此沒有新版時可直接略過雜湊比對。
                 bool ultimateKtvNewer = latestVersion > currentVersion;
+                if (!ultimateKtvNewer)
+                    return;
+
+                string appDir = AppDomain.CurrentDomain.BaseDirectory;
                 // 受保護工具 (yt-dlp/yt-dlp_x86/ffmpeg) 的「上次安裝基準」，用於「沒動過才覆蓋」判斷。
                 var baseline = UpdateManifestHelper.LoadBaseline(appDir);
 
-                // 沒有新版時只需要讀 update.json 判斷要不要補 SongMgr，不比對 UltimateKtv 本身的檔案雜湊
-                // (App/Codec/Codec_x86/Tools 約數百 MB，結果也用不到)。
                 DownloadPlan plan = latestRelease != null && latestRelease.Assets.Count > 0
-                    ? await BuildDownloadPlanAsync(latestRelease, appDir, baseline, ultimateKtvNewer)
+                    ? await BuildDownloadPlanAsync(latestRelease, appDir, baseline, computeChanges: true)
                     : new DownloadPlan();
                 if (plan.Abort) return; // UltimateKtv 的 update.json 壞掉，這次整個略過
 
-                var items = new List<DownloadItem>();
-                if (ultimateKtvNewer) items.AddRange(plan.Items);
+                var items = new List<DownloadItem>(plan.Items);
 
-                // SongMgr 補充 (維持 bundled，沒 bundle 才從 repo 補)：只在 UltimateKtv 走差異更新
-                // (有 update.json) 且清單沒含 SongMgr 元件時。
                 if (plan.UsedManifest && !plan.HasSongMgrComponent)
                 {
-                    List<DownloadItem>? songMgr = await BuildSongMgrPlanAsync(appDir, baseline);
-                    if (songMgr != null) items.AddRange(songMgr);
+                    AppLogger.Log("更新清單 update.json 未包含 SongMgr 元件，已略過外部補下載。");
                 }
 
                 if (items.Count == 0)
                 {
-                    if (ultimateKtvNewer && apiUrl == DefaultUpdateUrl)
+                    if (apiUrl == DefaultUpdateUrl)
                         AppLogger.Log("找到了新版本，但找不到可用的更新附檔 (update.json 或完整包)。");
                     return;
                 }
 
                 // 6. Ask the user, then perform the update
-                //    UltimateKtv 有新版就顯示新版本號與其更新說明；只有 SongMgr 要補時顯示目前版本 + SongMgr 說明。
-                string shownVersion = ultimateKtvNewer ? latestVersion!.ToString() : currentVersion.ToString();
-                string shownNotes = ultimateKtvNewer ? releaseNotes : Loc.T("Update.SongMgrNotes");
+                string shownVersion = latestVersion!.ToString();
+                string shownNotes = releaseNotes;
 
                 bool userWantsUpdate = false;
                 await Application.Current.Dispatcher.InvokeAsync(() =>
@@ -246,47 +240,9 @@ namespace UltimateKtv.Services
         }
 
         /// <summary>
-        /// 從 SongMgr 自己的 repo (JordanChiang/SongMgr) 補加歌程式：讀它的 update.json，
-        /// 依雜湊挑出本機需要更新的元件 (App 與共用的 Codec_x86 / Tools)。SongMgr 與 UltimateKtv 共用
-        /// Codec_x86 / Tools，雜湊相同的會自動跳過 (沿用 UltimateKtv 的)；不同或缺檔 (例如 ffplay/ffprobe)
-        /// 才下載。使用者既有的 SongMgr 歌庫等保留檔 (KeepExisting) 不列入變動判斷、套用時也不會被覆蓋。
-        /// 取不到時回傳 null (不影響 UltimateKtv 本身的更新)。
+        /// SongMgr 已內建於本專案發佈清單 (update.json)，不再自外部 repo 補下載。
+        /// 保留此註解說明既有方法已停用以維持完全自託管。
         /// </summary>
-        private static async Task<List<DownloadItem>?> BuildSongMgrPlanAsync(string appDir, IReadOnlyDictionary<string, string> baseline)
-        {
-            try
-            {
-                var response = await _httpClient.GetAsync(SongMgrReleaseUrl);
-                if (!response.IsSuccessStatusCode) return null;
-
-                string content = await response.Content.ReadAsStringAsync();
-                var release = JsonConvert.DeserializeObject<GitHubReleaseInfo>(content);
-                if (release == null || release.Assets.Count == 0) return null;
-
-                var manifestAsset = release.Assets.FirstOrDefault(
-                    a => a.Name.Equals(ManifestAssetName, StringComparison.OrdinalIgnoreCase));
-                if (manifestAsset == null || string.IsNullOrEmpty(manifestAsset.BrowserDownloadUrl)) return null;
-
-                string json = await _httpClient.GetStringAsync(manifestAsset.BrowserDownloadUrl);
-                UpdateManifest? manifest = UpdateManifestHelper.Parse(json);
-                if (manifest == null)
-                {
-                    AppLogger.Log("SongMgr 的 update.json 格式錯誤，這次略過補 SongMgr。");
-                    return null;
-                }
-
-                List<UpdateComponent> changed = await Task.Run(
-                    () => UpdateManifestHelper.ChangedComponents(manifest, appDir, baseline));
-                return changed
-                    .Select(c => new DownloadItem(c.Url, c.DisplayName, c.Size, c))
-                    .ToList();
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Log($"無法取得 SongMgr 更新：{ex.Message}");
-                return null;
-            }
-        }
 
         /// <summary>完整安裝包 zip：優先認 UltimateKtv&lt;版本&gt;.zip (底線可有可無：舊 release 為 UltimateKtv2.0.3.zip、新版為 UltimateKtv_2.0.4.zip)，避免誤抓元件 zip (UltimateKtv_App_*…)；都認不到才退回第一個 .zip。</summary>
         private static GitHubReleaseAsset? PickFullPackage(List<GitHubReleaseAsset> assets)

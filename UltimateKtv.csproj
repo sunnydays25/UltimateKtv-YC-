@@ -12,13 +12,13 @@
     <RunAnalyzersDuringLiveAnalysis>False</RunAnalyzersDuringLiveAnalysis>
     <EnableNETAnalyzers>False</EnableNETAnalyzers>
     
-    <!-- Exclude the Updater, MarqueeSimulator, StyleSimulator, and AiSidecar project folders from the main project's compilation -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);Updater\**;MarqueeSimulator\**;StyleSimulator\**;Tests\**;scripts\**;AiSidecar\**</DefaultItemExcludes>
+    <!-- Exclude the Updater, MarqueeSimulator, StyleSimulator, AiSidecar, and SongMgrSrc project folders from the main project's compilation -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Updater\**;MarqueeSimulator\**;StyleSimulator\**;Tests\**;scripts\**;AiSidecar\**;SongMgrSrc\**</DefaultItemExcludes>
 
     <!-- Exclude all satellite resource language DLLs (e.g., de, fr, es folders) from publish output -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <ApplicationIcon>icon.ico</ApplicationIcon>
-    <Version>2.2.0</Version>
+    <Version>2.3.0</Version>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x86'">
