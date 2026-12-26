@@ -37,7 +37,9 @@ jobs:
 
       - name: Build Check UltimateKtv (x86)
         shell: pwsh
-        run: dotnet build UltimateKtv.csproj -p:Platform=x86 --no-incremental -c Release --nologo -v minimal
+        run: |
+          dotnet restore Updater/UltimateKtv.Updater.csproj --nologo -v minimal
+          dotnet build UltimateKtv.csproj -p:Platform=x86 --no-incremental -c Release --nologo -v minimal
 
       - name: Publish UltimateKtv (x64)
         shell: pwsh
